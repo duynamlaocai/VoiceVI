@@ -31,10 +31,10 @@ static const CGFloat kButtonSize = 48.0;
     self = [super initWithFrame:frame];
     if (self) {
         _haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
-        self.backgroundColor = [UIColor colorWithRed:0.09 green:0.09 blue:0.11 alpha:0.92];
+        self.backgroundColor = [UIColor colorWithRed:0.08 green:0.10 blue:0.12 alpha:0.94];
         self.layer.cornerRadius = kButtonSize * 0.5;
-        self.layer.borderWidth = 1.0;
-        self.layer.borderColor = [UIColor colorWithRed:0.04 green:0.49 blue:1.0 alpha:0.70].CGColor;
+        self.layer.borderWidth = 1.2;
+        self.layer.borderColor = [UIColor colorWithRed:0.00 green:0.83 blue:0.67 alpha:0.85].CGColor;
         self.layer.shadowColor = UIColor.blackColor.CGColor;
         self.layer.shadowOpacity = 0.45;
         self.layer.shadowRadius = 8.0;
@@ -42,12 +42,12 @@ static const CGFloat kButtonSize = 48.0;
         self.layer.zPosition = 9999.0;
 
         _iconView = [[MVIIconView alloc] initWithFrame:CGRectMake(9, 8, 30, 30)];
-        _iconView.tintColorOverride = [UIColor colorWithRed:0.08 green:0.53 blue:1.0 alpha:1.0];
+        _iconView.tintColorOverride = [UIColor colorWithRed:0.00 green:0.88 blue:0.72 alpha:1.0];
         _iconView.showTextBadge = YES;
         [self addSubview:_iconView];
 
         _langBadge = [[UILabel alloc] initWithFrame:CGRectMake(kButtonSize - 20, kButtonSize - 15, 22, 14)];
-        _langBadge.backgroundColor = [UIColor colorWithRed:0.04 green:0.49 blue:1.0 alpha:1.0];
+        _langBadge.backgroundColor = [UIColor colorWithRed:0.00 green:0.72 blue:0.58 alpha:1.0];
         _langBadge.textColor = UIColor.whiteColor;
         _langBadge.font = [UIFont systemFontOfSize:8.5 weight:UIFontWeightBold];
         _langBadge.textAlignment = NSTextAlignmentCenter;

@@ -58,16 +58,14 @@ static void MVIInstallExtensionHooks(void) {
     if (gInstalled) return;
     gInstalled = YES;
 
-    // Hook only UIInputViewController (or LabanKey's concrete keyboard VC) using
-    // method_exchangeImplementations, which is PAC-safe on arm64e (iPhone 14 Pro Max).
-    Class target = NSClassFromString(@"KeyboardViewController") ?: [UIInputViewController class];
+    // Hook pure UIKit UIInputViewController (never touch Swift subclasses directly)
+    Class target = [UIInputViewController class];
     MVIExchangeSelector(target, @selector(viewDidAppear:), @selector(mvi_viewDidAppear:));
     MVIExchangeSelector(target, @selector(viewDidLayoutSubviews), @selector(mvi_viewDidLayoutSubviews));
 }
 
 __attribute__((constructor))
 static void MVITweakInit(void) {
-    // Only run inside the keyboard extension (.appex); keep LabanKey.app main app untouched.
     if (![MVIComposerBridge isAppExtension]) {
         return;
     }

@@ -35,18 +35,17 @@
     [color setFill];
     [color setStroke];
 
-    // Mic capsule
-    CGFloat micW = size * (self.showTextBadge ? 0.25 : 0.30);
-    CGFloat micH = size * 0.44;
-    CGFloat micX = ox + (self.showTextBadge ? size * 0.24 : (size - micW) * 0.5);
+    // Centered sleek microphone
+    CGFloat micW = size * 0.28;
+    CGFloat micH = size * 0.42;
+    CGFloat micX = ox + (size - micW) * 0.5;
     CGFloat micY = oy + size * 0.14;
     UIBezierPath *capsule = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(micX, micY, micW, micH)
                                                        cornerRadius:micW * 0.5];
     [capsule fill];
 
-    // Mic cradle arc
-    CGFloat arcRadius = micW * 0.90;
-    CGFloat arcCenterX = micX + micW * 0.5;
+    CGFloat arcRadius = micW * 0.88;
+    CGFloat arcCenterX = ox + size * 0.5;
     CGFloat arcCenterY = micY + micH - micW * 0.34;
     CGFloat lineW = MAX(1.8, size * 0.068);
     UIBezierPath *arc = [UIBezierPath bezierPathWithArcCenter:CGPointMake(arcCenterX, arcCenterY)
@@ -58,7 +57,6 @@
     arc.lineCapStyle = kCGLineCapRound;
     [arc stroke];
 
-    // Stem & base
     CGFloat stemTopY = arcCenterY + arcRadius;
     CGFloat stemBotY = oy + size * 0.84;
     UIBezierPath *stem = [UIBezierPath bezierPath];
@@ -70,18 +68,28 @@
     stem.lineCapStyle = kCGLineCapRound;
     [stem stroke];
 
+    // Symmetric VoiceVI soundwave bars on both sides when active
     if (self.showTextBadge) {
-        // Crisp "A" glyph to the right of the microphone.
-        NSString *letter = @"A";
-        UIFont *font = [UIFont systemFontOfSize:size * 0.48 weight:UIFontWeightBold];
-        NSDictionary *attrs = @{
-            NSFontAttributeName: font,
-            NSForegroundColorAttributeName: color,
+        CGFloat barW = MAX(1.8, size * 0.065);
+        CGFloat midY = micY + micH * 0.52;
+
+        CGFloat innerH = size * 0.26;
+        CGFloat outerH = size * 0.16;
+        CGFloat dx1 = size * 0.27;
+        CGFloat dx2 = size * 0.39;
+
+        CGFloat xs[] = {
+            arcCenterX - dx1 - barW * 0.5,
+            arcCenterX + dx1 - barW * 0.5,
+            arcCenterX - dx2 - barW * 0.5,
+            arcCenterX + dx2 - barW * 0.5
         };
-        CGSize ls = [letter sizeWithAttributes:attrs];
-        CGFloat ax = ox + size * 0.53;
-        CGFloat ay = oy + (size - ls.height) * 0.40;
-        [letter drawAtPoint:CGPointMake(ax, ay) withAttributes:attrs];
+        CGFloat hs[] = { innerH, innerH, outerH, outerH };
+        for (int i = 0; i < 4; i++) {
+            CGRect r = CGRectMake(xs[i], midY - hs[i] * 0.5, barW, hs[i]);
+            UIBezierPath *bar = [UIBezierPath bezierPathWithRoundedRect:r cornerRadius:barW * 0.5];
+            [bar fill];
+        }
     }
 }
 

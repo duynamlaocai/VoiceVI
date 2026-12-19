@@ -1,4 +1,4 @@
-THEOS_PACKAGE_SCHEME = rootless
+THEOS_PACKAGE_SCHEME = roothide
 TARGET := iphone:clang:latest:15.0
 ARCHS := arm64 arm64e
 
@@ -16,8 +16,8 @@ include $(THEOS_MAKE_PATH)/tweak.mk
 .PHONY: trollfools
 trollfools: stage
 	@mkdir -p packages
-	@DYLIB_SRC="$(THEOS_STAGING_DIR)/var/jb/Library/MobileSubstrate/DynamicLibraries/$(TWEAK_NAME).dylib"; \
-	if [ ! -f "$$DYLIB_SRC" ]; then DYLIB_SRC="$(THEOS_OBJ_DIR)/$(TWEAK_NAME).dylib"; fi; \
+	@DYLIB_SRC="$$(find "$(THEOS_STAGING_DIR)" -name "$(TWEAK_NAME).dylib" -print -quit)"; \
+	if [ -z "$$DYLIB_SRC" ]; then DYLIB_SRC="$(THEOS_OBJ_DIR)/$(TWEAK_NAME).dylib"; fi; \
 	cp "$$DYLIB_SRC" "packages/$(TWEAK_NAME)_TrollFools.dylib"
 	@if command -v ldid >/dev/null 2>&1; then ldid -S "packages/$(TWEAK_NAME)_TrollFools.dylib"; fi
 	@echo "[+] TrollFools dylib ready: packages/$(TWEAK_NAME)_TrollFools.dylib"
