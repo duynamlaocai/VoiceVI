@@ -8,6 +8,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) BOOL showTextBadge;
 @property (nonatomic, assign) BOOL useWaveStyle;
 @property (nonatomic, assign) BOOL isRecording;
+@property (nonatomic, assign) float audioLevel;
 
 @end
 

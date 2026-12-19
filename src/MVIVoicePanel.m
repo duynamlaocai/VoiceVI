@@ -400,8 +400,9 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     self.pulseRingView.center = CGPointMake(micCenterX, micCenterY);
     self.pulseRingView.layer.cornerRadius = ringSize * 0.5;
 
-    CGFloat iconSize = 44.0;
-    self.micIcon.frame = CGRectMake((micSize - iconSize) * 0.5, (micSize - iconSize) * 0.5, iconSize, iconSize);
+    CGFloat iconSize = 62.0;
+    self.micIcon.bounds = CGRectMake(0, 0, iconSize, iconSize);
+    self.micIcon.center = CGPointMake(micSize * 0.5, micSize * 0.5);
 
     // Bottom segmented toggle
     CGFloat segW = MIN(w - 40.0, 324.0);
@@ -984,6 +985,7 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 - (void)speechEngine:(id)engine didUpdateAudioLevel:(float)level duration:(NSTimeInterval)duration {
     int sec = (int)duration;
     self.timerLabel.text = [NSString stringWithFormat:@"%02d:%02d", sec / 60, sec % 60];
+    self.micIcon.audioLevel = level;
     CGFloat scale = 1.0 + (CGFloat)level * 0.42;
     [UIView animateWithDuration:0.06 animations:^{
         self.pulseRingView.transform = CGAffineTransformMakeScale(scale, scale);

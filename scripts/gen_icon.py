@@ -4,25 +4,29 @@ size = 256
 img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
 draw = ImageDraw.Draw(img)
 
-# Dark squircle background
+# Dark squircle + blue circle
 draw.rounded_rectangle((0, 0, size - 1, size - 1), radius=56, fill=(20, 22, 28, 255))
-# Blue circular badge
-draw.ellipse((32, 32, size - 32, size - 32), fill=(10, 124, 255, 255))
+draw.ellipse((24, 24, size - 24, size - 24), fill=(10, 124, 255, 255))
 
-# White microphone capsule
-cx, cy = size // 2, size // 2 - 8
-draw.rounded_rectangle((cx - 18, cy - 42, cx + 18, cy + 14), radius=18, fill=(255, 255, 255, 255))
-# Cradle arc
-draw.arc((cx - 32, cy - 18, cx + 32, cy + 32), start=10, end=170, fill=(255, 255, 255, 255), width=8)
-# Stem & base
-draw.line((cx, cy + 32, cx, cy + 54), fill=(255, 255, 255, 255), width=8)
-draw.line((cx - 22, cy + 54, cx + 22, cy + 54), fill=(255, 255, 255, 255), width=8)
+cx, cy = size // 2, size // 2
+# White mic capsule
+draw.rounded_rectangle((cx - 16, cy - 42, cx + 16, cy + 10), radius=16, fill=(255, 255, 255, 255))
+# Cradle arc + stem + base
+draw.arc((cx - 28, cy - 20, cx + 28, cy + 28), start=10, end=170, fill=(255, 255, 255, 255), width=7)
+draw.line((cx, cy + 28, cx, cy + 48), fill=(255, 255, 255, 255), width=7)
+draw.line((cx - 20, cy + 48, cx + 20, cy + 48), fill=(255, 255, 255, 255), width=7)
 
-# Soundwave bars
-for dx, h in [(46, 36), (62, 22)]:
-    for sign in (-1, 1):
-        x = cx + sign * dx
-        draw.rounded_rectangle((x - 4, cy - 14 - h // 2, x + 4, cy - 14 + h // 2), radius=4, fill=(255, 255, 255, 255))
+# Soundwave bars + outer dots matching reference
+mid_y = cy - 12
+for dx, h in [(38, 26), (52, 46), (66, 56), (80, 34)]:
+    for s in (-1, 1):
+        x = cx + s * dx
+        draw.rounded_rectangle((x - 4, mid_y - h // 2, x + 4, mid_y + h // 2), radius=4, fill=(255, 255, 255, 255))
+
+for dx in (94, 105):
+    for s in (-1, 1):
+        x = cx + s * dx
+        draw.ellipse((x - 4, mid_y - 4, x + 4, mid_y + 4), fill=(255, 255, 255, 255))
 
 img.save("icon.png")
 img.save("CydiaIcon.png")
