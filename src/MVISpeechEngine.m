@@ -45,7 +45,25 @@
 }
 
 - (void)dealloc {
-    [self cancel];
+    [_meterTimer invalidate];
+    _meterTimer = nil;
+    if (_audioPlayer) {
+        [_audioPlayer stop];
+        _audioPlayer = nil;
+    }
+    if (_audioEngine) {
+        if (_audioEngine.isRunning) {
+            [_audioEngine stop];
+        }
+        @try {
+            [_audioEngine.inputNode removeTapOnBus:0];
+        } @catch (NSException *ignored) {}
+        _audioEngine = nil;
+    }
+    _recognitionRequest = nil;
+    _recognitionTask = nil;
+    _audioRecorder = nil;
+    _delegate = nil;
 }
 
 - (void)updateState:(MVIState)state status:(NSString *)status {
@@ -319,9 +337,9 @@
             if (isFinal) {
                 self.finalizedOnce = YES;
                 [[MVIHabitMemory shared] learnFromText:formatted];
-                [self cleanupAppleSpeech];
-                [self updateState:MVIStateIdle status:@"Bấm hoặc bấm giữ để ghi âm"];
                 dispatch_async(dispatch_get_main_queue(), ^{
+                    [self cleanupAppleSpeechWithCancel:NO];
+                    [self updateState:MVIStateIdle status:@"Bấm hoặc bấm giữ để ghi âm"];
                     [self.delegate speechEngine:self didUpdateTranscript:formatted isFinal:YES];
                 });
                 return;
@@ -334,46 +352,64 @@
         if (error) {
             BOOL wasFinal = self.finalizedOnce;
             NSString *fallbackText = self.latestFormattedText ?: @"";
-            [self cleanupAppleSpeech];
-            if (wasFinal) return;
-
-            // Code 1110 = no speech detected, 216 / 203 = cancelled/stopped cleanly.
-            if (fallbackText.length > 0) {
-                NSString *finalized = [MVIPunctuator formatText:fallbackText language:activeLang isFinal:YES];
-                self.finalizedOnce = YES;
+            if (wasFinal) {
                 dispatch_async(dispatch_get_main_queue(), ^{
-                    [self.delegate speechEngine:self didUpdateTranscript:finalized isFinal:YES];
+                    [self cleanupAppleSpeechWithCancel:NO];
                 });
-                [self updateState:MVIStateIdle status:@"Bấm hoặc bấm giữ để ghi âm"];
-            } else if (error.code == 1110 || error.code == 216 || error.code == 203 || error.code == 301) {
-                [self updateState:MVIStateIdle status:@"Không nghe rõ, thử lại"];
-            } else {
-                [self emitError:[NSString stringWithFormat:@"Lỗi nhận dạng: %@", error.localizedDescription]
-                 needsPlistHelp:NO];
+                return;
             }
+
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self cleanupAppleSpeechWithCancel:NO];
+                // Code 1110 = no speech detected, 216 / 203 = cancelled/stopped cleanly.
+                if (fallbackText.length > 0) {
+                    NSString *finalized = [MVIPunctuator formatText:fallbackText language:activeLang isFinal:YES];
+                    self.finalizedOnce = YES;
+                    [self updateState:MVIStateIdle status:@"Bấm hoặc bấm giữ để ghi âm"];
+                    [self.delegate speechEngine:self didUpdateTranscript:finalized isFinal:YES];
+                } else if (error.code == 1110 || error.code == 216 || error.code == 203 || error.code == 301) {
+                    [self updateState:MVIStateIdle status:@"Không nghe rõ, thử lại"];
+                } else {
+                    [self emitError:[NSString stringWithFormat:@"Lỗi nhận dạng: %@", error.localizedDescription]
+                     needsPlistHelp:NO];
+                }
+            });
         }
     }];
 }
 
 - (void)cleanupAppleSpeech {
-    if (self.audioEngine) {
-        if (self.audioEngine.isRunning) {
-            [self.audioEngine stop];
+    [self cleanupAppleSpeechWithCancel:YES];
+}
+
+- (void)cleanupAppleSpeechWithCancel:(BOOL)shouldCancel {
+    void (^work)(void) = ^{
+        if (self.audioEngine) {
+            if (self.audioEngine.isRunning) {
+                [self.audioEngine stop];
+            }
+            @try {
+                [self.audioEngine.inputNode removeTapOnBus:0];
+            } @catch (NSException *ignored) {}
+            self.audioEngine = nil;
         }
-        @try {
-            [self.audioEngine.inputNode removeTapOnBus:0];
-        } @catch (NSException *ignored) {}
-        self.audioEngine = nil;
+        if (self.recognitionRequest) {
+            [self.recognitionRequest endAudio];
+            self.recognitionRequest = nil;
+        }
+        if (self.recognitionTask) {
+            if (shouldCancel) {
+                [self.recognitionTask cancel];
+            }
+            self.recognitionTask = nil;
+        }
+        [self deactivateAudioSession];
+    };
+    if ([NSThread isMainThread]) {
+        work();
+    } else {
+        dispatch_async(dispatch_get_main_queue(), work);
     }
-    if (self.recognitionRequest) {
-        [self.recognitionRequest endAudio];
-        self.recognitionRequest = nil;
-    }
-    if (self.recognitionTask) {
-        [self.recognitionTask cancel];
-        self.recognitionTask = nil;
-    }
-    [self deactivateAudioSession];
 }
 
 #pragma mark - Audio Recording (Voice Note & Whisper Fallback)
