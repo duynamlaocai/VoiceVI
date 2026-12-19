@@ -30,8 +30,8 @@ static NSString *const kPrefPrefix = @"com.neon.messengervoicevi.";
             [kPrefPrefix stringByAppendingString:@"onDevice"]: @NO,
             [kPrefPrefix stringByAppendingString:@"habitMemory"]: @YES,
             [kPrefPrefix stringByAppendingString:@"autoHideKb"]: @YES,
-            [kPrefPrefix stringByAppendingString:@"commaPause"]: @(0.28),
-            [kPrefPrefix stringByAppendingString:@"periodPause"]: @(0.70),
+            [kPrefPrefix stringByAppendingString:@"commaPause"]: @(0.55),
+            [kPrefPrefix stringByAppendingString:@"periodPause"]: @(1.15),
             [kPrefPrefix stringByAppendingString:@"hasPos"]: @NO,
             [kPrefPrefix stringByAppendingString:@"sttEndpoint"]: @"https://api.groq.com/openai/v1/audio/transcriptions",
             [kPrefPrefix stringByAppendingString:@"sttModel"]: @"whisper-large-v3-turbo",
@@ -107,7 +107,7 @@ static NSString *const kPrefPrefix = @"com.neon.messengervoicevi.";
 
 - (double)commaPauseThreshold {
     double v = [[self store] doubleForKey:[kPrefPrefix stringByAppendingString:@"commaPause"]];
-    return (v > 0.10 && v < 0.44) ? v : 0.28;
+    return (v >= 0.45 && v <= 1.20) ? v : 0.55;
 }
 
 - (void)setCommaPauseThreshold:(double)commaPauseThreshold {
@@ -116,7 +116,7 @@ static NSString *const kPrefPrefix = @"com.neon.messengervoicevi.";
 
 - (double)periodPauseThreshold {
     double v = [[self store] doubleForKey:[kPrefPrefix stringByAppendingString:@"periodPause"]];
-    return (v > 0.35 && v < 0.94) ? v : 0.70;
+    return (v >= 0.90 && v <= 2.50) ? v : 1.15;
 }
 
 - (void)setPeriodPauseThreshold:(double)periodPauseThreshold {

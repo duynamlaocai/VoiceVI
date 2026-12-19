@@ -274,13 +274,34 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
     return s;
 }
 
++ (BOOL)isExclamationClause:(NSString *)clause language:(MVILanguage)language {
+    NSString *c = [self normalizeClause:clause];
+    if (c.length == 0) return NO;
+    if (language == MVILanguageEN) {
+        return MVIContainsBoundaryWord(c, @[@"awesome", @"amazing", @"wow", @"omg", @"fantastic", @"bravo"]);
+    }
+    NSArray<NSString *> *viExclaim = @[
+        @"trời ơi", @"ối giời ơi", @"tuyệt vời", @"ngon quá", @"đỉnh quá",
+        @"sướng quá", @"chết mất", @"quá đã", @"hay quá", @"đẹp quá", @"vui quá"
+    ];
+    for (NSString *ex in viExclaim) {
+        if ([c containsString:ex]) return YES;
+    }
+    return NO;
+}
+
++ (NSString *)endMarkForClause:(NSString *)clause language:(MVILanguage)language {
+    if ([self isQuestionClause:clause language:language]) return @"?";
+    if ([self isExclamationClause:clause language:language]) return @"!";
+    return @".";
+}
+
 + (NSString *)applyVietnameseSemanticBreaks:(NSString *)input {
-    if (input.length < 12) return input;
+    if (input.length < 10) return input;
     NSString *s = input;
-    // Insert comma before natural Vietnamese clause-connectors if not already preceded by punctuation.
     NSArray<NSString *> *commaBefore = @[
         @"nhưng mà", @"nhưng", @"tuy nhiên", @"vì vậy", @"cho nên", @"nếu không",
-        @"mà lại", @"hay là", @"hoặc là", @"còn lại"
+        @"mà lại", @"hay là", @"hoặc là", @"còn lại", @"sau đó", @"thế nên", @"với lại"
     ];
     for (NSString *kw in commaBefore) {
         NSString *pat = [NSString stringWithFormat:@"(?<![,.;:!?\\n])\\s+(%@)(?=\\s)", kw];
@@ -292,6 +313,21 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
                                              options:0
                                                range:NSMakeRange(0, s.length)
                                         withTemplate:@", $1"];
+        }
+    }
+
+    // If a mid-stream Vietnamese question particle is followed by another clause, turn it into '?'
+    NSArray<NSString *> *midQuestion = @[@"phải không", @"đúng không", @"được không"];
+    for (NSString *q in midQuestion) {
+        NSString *pat = [NSString stringWithFormat:@"\\b(%@)(?=\\s+(?!nhỉ|à|nhé|ạ)[\\p{L}])", q];
+        NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:pat
+                                                                            options:NSRegularExpressionCaseInsensitive
+                                                                              error:nil];
+        if (re) {
+            s = [re stringByReplacingMatchesInString:s
+                                             options:0
+                                               range:NSMakeRange(0, s.length)
+                                        withTemplate:@"$1?"];
         }
     }
     return s;
@@ -398,12 +434,19 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
         if (i > 0 && smartPause && prevEnd >= 0.0) {
             double gap = seg.timestamp - prevEnd;
             if (!MVIEndsWithPunctuation(builder)) {
-                if (gap >= periodThreshold) {
-                    NSString *clause = [self lastClauseFromText:builder];
-                    NSString *endMark = [self isQuestionClause:clause language:language] ? @"?" : @".";
-                    [builder appendString:endMark];
-                } else if (gap >= commaThreshold) {
-                    [builder appendString:@","];
+                NSString *clause = [[self lastClauseFromText:builder]
+                                    stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+                NSArray<NSString *> *clauseWords = clause.length > 0
+                    ? [clause componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]]
+                    : @[];
+                if (gap >= periodThreshold && clauseWords.count >= 2) {
+                    [builder appendString:[self endMarkForClause:clause language:language]];
+                } else if (gap >= commaThreshold && clauseWords.count >= 3) {
+                    if ([self isQuestionClause:clause language:language]) {
+                        [builder appendString:@"?"];
+                    } else {
+                        [builder appendString:@","];
+                    }
                 }
             }
         }
@@ -428,8 +471,7 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
 
     if (isFinal && result.length > 0 && !MVIEndsWithPunctuation(result)) {
         NSString *clause = [self lastClauseFromText:result];
-        NSString *endMark = [self isQuestionClause:clause language:language] ? @"?" : @".";
-        result = [result stringByAppendingString:endMark];
+        result = [result stringByAppendingString:[self endMarkForClause:clause language:language]];
     }
 
     return result;
@@ -445,8 +487,7 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
 
     if (isFinal && result.length > 0 && !MVIEndsWithPunctuation(result)) {
         NSString *clause = [self lastClauseFromText:result];
-        NSString *endMark = [self isQuestionClause:clause language:language] ? @"?" : @".";
-        result = [result stringByAppendingString:endMark];
+        result = [result stringByAppendingString:[self endMarkForClause:clause language:language]];
     }
     return result;
 }
