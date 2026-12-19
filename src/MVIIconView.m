@@ -1,5 +1,9 @@
 #import "MVIIconView.h"
 
+@interface MVIIconView ()
+@property (nonatomic, assign) NSUInteger animTick;
+@end
+
 @implementation MVIIconView
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -10,7 +14,7 @@
         self.userInteractionEnabled = NO;
         _tintColorOverride = UIColor.whiteColor;
         _showTextBadge = YES;
-        _useWaveStyle = NO;
+        _useWaveStyle = YES;
         _isRecording = NO;
         _audioLevel = 0.0f;
     }
@@ -35,12 +39,15 @@
 - (void)setIsRecording:(BOOL)isRecording {
     if (_isRecording == isRecording) return;
     _isRecording = isRecording;
-    if (!isRecording) _audioLevel = 0.0f;
+    if (!isRecording) {
+        _audioLevel = 0.0f;
+    }
     [self setNeedsDisplay];
 }
 
 - (void)setAudioLevel:(float)audioLevel {
     _audioLevel = MIN(MAX(audioLevel, 0.0f), 1.0f);
+    _animTick++;
     [self setNeedsDisplay];
 }
 
@@ -48,101 +55,30 @@
     CGContextRef ctx = UIGraphicsGetCurrentContext();
     if (!ctx) return;
 
-    CGFloat size = MIN(rect.size.width, rect.size.height);
-    CGFloat ox = (rect.size.width - size) * 0.5;
-    CGFloat oy = (rect.size.height - size) * 0.5;
-    UIColor *color = self.tintColorOverride ?: UIColor.whiteColor;
-    [color setFill];
-    [color setStroke];
+    CGFloat w = rect.size.width;
+    CGFloat h = rect.size.height;
+    CGFloat size = MIN(w, h);
+    CGFloat cx = w * 0.5;
+    CGFloat cy = h * 0.5;
 
-    if (self.useWaveStyle || self.isRecording) {
-        // Centered microphone + animated symmetrical soundwave bars + outer dots (matches reference icon)
-        CGFloat cx = ox + size * 0.5;
-        CGFloat micW = size * 0.20;
-        CGFloat micH = size * 0.34;
-        CGFloat micX = cx - micW * 0.5;
-        CGFloat micY = oy + size * 0.22;
-        UIBezierPath *capsule = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(micX, micY, micW, micH)
-                                                           cornerRadius:micW * 0.5];
-        [capsule fill];
+    // Centered microphone + cradle + stand
+    CGFloat micW = size * 0.22;
+    CGFloat micH = size * 0.38;
+    CGFloat micX = cx - micW * 0.5;
+    CGFloat micY = cy - size * 0.27;
 
-        CGFloat arcRadius = micW * 0.85;
-        CGFloat arcCenterY = micY + micH - micW * 0.32;
-        CGFloat lineW = MAX(1.6, size * 0.048);
-        UIBezierPath *arc = [UIBezierPath bezierPathWithArcCenter:CGPointMake(cx, arcCenterY)
-                                                           radius:arcRadius
-                                                       startAngle:(CGFloat)M_PI * 0.08
-                                                         endAngle:(CGFloat)M_PI * 0.92
-                                                        clockwise:YES];
-        arc.lineWidth = lineW;
-        arc.lineCapStyle = kCGLineCapRound;
-        [arc stroke];
+    UIColor *micColor = self.tintColorOverride ?: UIColor.whiteColor;
+    [micColor setFill];
+    [micColor setStroke];
 
-        CGFloat stemTopY = arcCenterY + arcRadius;
-        CGFloat stemBotY = oy + size * 0.78;
-        UIBezierPath *stem = [UIBezierPath bezierPath];
-        [stem moveToPoint:CGPointMake(cx, stemTopY)];
-        [stem addLineToPoint:CGPointMake(cx, stemBotY)];
-        [stem moveToPoint:CGPointMake(cx - micW * 0.65, stemBotY)];
-        [stem addLineToPoint:CGPointMake(cx + micW * 0.65, stemBotY)];
-        stem.lineWidth = lineW;
-        stem.lineCapStyle = kCGLineCapRound;
-        [stem stroke];
-
-        // Dynamic live soundwave bars when recording
-        CGFloat barW = MAX(1.6, size * 0.042);
-        CGFloat waveMidY = micY + micH * 0.52;
-        float lvl = self.isRecording ? self.audioLevel : 0.15f;
-        NSTimeInterval t = [NSDate timeIntervalSinceReferenceDate];
-
-        // 4 bars per side + 2 outer dots per side
-        CGFloat offsets[] = { 0.17f, 0.23f, 0.29f, 0.35f };
-        CGFloat baseHs[]  = { 0.14f, 0.24f, 0.30f, 0.18f };
-        CGFloat phases[]  = { 0.0f,  1.2f,  2.4f,  3.6f };
-
-        for (int i = 0; i < 4; i++) {
-            float pulse = self.isRecording
-                ? (0.35f + 0.65f * lvl * (0.65f + 0.35f * sinf((float)t * 14.0f + phases[i])))
-                : 0.85f;
-            CGFloat bh = size * baseHs[i] * (0.55f + 0.90f * pulse);
-            bh = MIN(bh, size * 0.44f);
-            CGFloat dx = size * offsets[i];
-
-            UIBezierPath *bL = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(cx - dx - barW * 0.5, waveMidY - bh * 0.5, barW, bh)
-                                                          cornerRadius:barW * 0.5];
-            UIBezierPath *bR = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(cx + dx - barW * 0.5, waveMidY - bh * 0.5, barW, bh)
-                                                          cornerRadius:barW * 0.5];
-            [bL fill];
-            [bR fill];
-        }
-
-        // 2 fading dots on each outer end
-        CGFloat dotD = barW * 0.95;
-        CGFloat dotOffsets[] = { 0.405f, 0.45f };
-        for (int j = 0; j < 2; j++) {
-            CGFloat dx = size * dotOffsets[j];
-            UIBezierPath *dL = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(cx - dx - dotD * 0.5, waveMidY - dotD * 0.5, dotD, dotD)];
-            UIBezierPath *dR = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(cx + dx - dotD * 0.5, waveMidY - dotD * 0.5, dotD, dotD)];
-            [dL fill];
-            [dR fill];
-        }
-        return;
-    }
-
-    // Original floating button icon: Mic + "A" glyph
-    CGFloat micW = size * (self.showTextBadge ? 0.25 : 0.30);
-    CGFloat micH = size * 0.44;
-    CGFloat micX = ox + (self.showTextBadge ? size * 0.24 : (size - micW) * 0.5);
-    CGFloat micY = oy + size * 0.14;
     UIBezierPath *capsule = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(micX, micY, micW, micH)
                                                        cornerRadius:micW * 0.5];
     [capsule fill];
 
-    CGFloat arcRadius = micW * 0.90;
-    CGFloat arcCenterX = micX + micW * 0.5;
-    CGFloat arcCenterY = micY + micH - micW * 0.34;
-    CGFloat lineW = MAX(1.8, size * 0.068);
-    UIBezierPath *arc = [UIBezierPath bezierPathWithArcCenter:CGPointMake(arcCenterX, arcCenterY)
+    CGFloat arcRadius = micW * 0.88;
+    CGFloat arcCenterY = micY + micH - micW * 0.30;
+    CGFloat lineW = MAX(1.6, size * 0.056);
+    UIBezierPath *arc = [UIBezierPath bezierPathWithArcCenter:CGPointMake(cx, arcCenterY)
                                                        radius:arcRadius
                                                    startAngle:(CGFloat)M_PI * 0.08
                                                      endAngle:(CGFloat)M_PI * 0.92
@@ -152,27 +88,71 @@
     [arc stroke];
 
     CGFloat stemTopY = arcCenterY + arcRadius;
-    CGFloat stemBotY = oy + size * 0.84;
+    CGFloat stemBotY = cy + size * 0.34;
     UIBezierPath *stem = [UIBezierPath bezierPath];
-    [stem moveToPoint:CGPointMake(arcCenterX, stemTopY)];
-    [stem addLineToPoint:CGPointMake(arcCenterX, stemBotY)];
-    [stem moveToPoint:CGPointMake(arcCenterX - micW * 0.58, stemBotY)];
-    [stem addLineToPoint:CGPointMake(arcCenterX + micW * 0.58, stemBotY)];
+    [stem moveToPoint:CGPointMake(cx, stemTopY)];
+    [stem addLineToPoint:CGPointMake(cx, stemBotY)];
+    [stem moveToPoint:CGPointMake(cx - micW * 0.58, stemBotY)];
+    [stem addLineToPoint:CGPointMake(cx + micW * 0.58, stemBotY)];
     stem.lineWidth = lineW;
     stem.lineCapStyle = kCGLineCapRound;
     [stem stroke];
 
-    if (self.showTextBadge) {
-        NSString *letter = @"A";
-        UIFont *font = [UIFont systemFontOfSize:size * 0.48 weight:UIFontWeightBold];
-        NSDictionary *attrs = @{
-            NSFontAttributeName: font,
-            NSForegroundColorAttributeName: color,
-        };
-        CGSize ls = [letter sizeWithAttributes:attrs];
-        CGFloat ax = ox + size * 0.53;
-        CGFloat ay = oy + (size - ls.height) * 0.40;
-        [letter drawAtPoint:CGPointMake(ax, ay) withAttributes:attrs];
+    // Graduated equalizer bars + trailing 3 dots on both sides (matches reference image, colored & reactive)
+    CGFloat midY = micY + micH * 0.55;
+    CGFloat barW = MAX(1.6, size * 0.048);
+    CGFloat baseOffsets[] = { 0.21f, 0.28f, 0.35f, 0.42f };
+    CGFloat baseHeights[] = { 0.20f, 0.38f, 0.26f, 0.14f };
+
+    UIColor *barColorsIdle[] = {
+        [UIColor colorWithRed:0.35 green:0.88 blue:1.00 alpha:1.0],
+        [UIColor colorWithRed:0.20 green:0.78 blue:1.00 alpha:1.0],
+        [UIColor colorWithRed:0.55 green:0.92 blue:1.00 alpha:1.0],
+        [UIColor colorWithRed:0.75 green:0.96 blue:1.00 alpha:1.0],
+    };
+    UIColor *barColorsRec[] = {
+        [UIColor colorWithRed:1.00 green:0.92 blue:0.45 alpha:1.0],
+        [UIColor colorWithRed:1.00 green:1.00 blue:1.00 alpha:1.0],
+        [UIColor colorWithRed:1.00 green:0.85 blue:0.55 alpha:1.0],
+        [UIColor colorWithRed:1.00 green:0.95 blue:0.85 alpha:0.95],
+    };
+
+    for (int i = 0; i < 4; i++) {
+        CGFloat scale = 1.0f;
+        if (self.isRecording) {
+            float phase = sinf((float)self.animTick * 0.55f + (float)i * 1.15f);
+            float boost = self.audioLevel * (0.75f + 0.55f * fabsf(phase));
+            scale = 0.55f + boost * 1.15f;
+            scale = MIN(MAX(scale, 0.40f), 1.65f);
+        }
+        CGFloat bh = MAX(barW * 1.4f, size * baseHeights[i] * scale);
+        CGFloat dx = size * baseOffsets[i];
+        UIColor *c = self.isRecording ? barColorsRec[i] : barColorsIdle[i];
+        [c setFill];
+
+        UIBezierPath *leftBar = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(cx - dx - barW * 0.5, midY - bh * 0.5, barW, bh)
+                                                           cornerRadius:barW * 0.5];
+        UIBezierPath *rightBar = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(cx + dx - barW * 0.5, midY - bh * 0.5, barW, bh)
+                                                            cornerRadius:barW * 0.5];
+        [leftBar fill];
+        [rightBar fill];
+    }
+
+    // 3 trailing dots on outer left and right
+    CGFloat dotR = MAX(1.0, barW * 0.48);
+    CGFloat dotOffsets[] = { 0.47f, 0.515f, 0.56f };
+    UIColor *dotColor = self.isRecording
+        ? [UIColor colorWithRed:1.0 green:0.95 blue:0.80 alpha:0.90]
+        : [UIColor colorWithRed:0.65 green:0.94 blue:1.0 alpha:0.90];
+    [dotColor setFill];
+    for (int d = 0; d < 3; d++) {
+        CGFloat dx = size * dotOffsets[d];
+        if (dx + dotR <= size * 0.52) {
+            UIBezierPath *dl = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(cx - dx - dotR, midY - dotR, dotR * 2, dotR * 2)];
+            UIBezierPath *dr = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(cx + dx - dotR, midY - dotR, dotR * 2, dotR * 2)];
+            [dl fill];
+            [dr fill];
+        }
     }
 }
 

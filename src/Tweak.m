@@ -5,41 +5,31 @@
 
 static BOOL gInstalled = NO;
 
-static void MVIShowFloatingButtonForKeyboard(CGRect kbEndFrame) {
-    UIWindow *win = [MVIComposerBridge activeHostWindow];
-    if (![MVIComposerBridge isSafeHostWindow:win]) return;
-
+static void MVIPositionButtonAboveKeyboard(UIWindow *win, CGRect kbEndFrame) {
     MVIFloatingButton *btn = [MVIFloatingButton shared];
     btn.keyboardVisible = YES;
-    if (btn.isPanelOpen) return;
-
     [btn attachToWindowIfNeeded:win];
     btn.hidden = NO;
 
-    if (kbEndFrame.size.height > 40.0 &&
-        CGRectGetMinY(kbEndFrame) < win.bounds.size.height - 20.0 &&
-        ![MVIConfig shared].hasSavedFloatingPosition) {
+    if (kbEndFrame.size.height > 40.0 && ![MVIConfig shared].hasSavedFloatingPosition) {
         CGFloat x = win.bounds.size.width - btn.bounds.size.width * 0.5 - 12.0;
         CGFloat y = kbEndFrame.origin.y - btn.bounds.size.height * 0.5 - 10.0;
         y = MAX(y, 90.0);
-        [UIView animateWithDuration:0.18 animations:^{
+        [UIView animateWithDuration:0.20 animations:^{
             btn.center = CGPointMake(x, y);
         }];
     }
 }
 
-static void MVIHideFloatingButtonIfKeyboardGone(NSNotification *note) {
-    CGRect endFrame = [note.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
-    CGFloat screenH = [UIScreen mainScreen].bounds.size.height;
-    // Ignore transient frame-change notifications where the keyboard remains on screen.
-    if (!CGRectIsEmpty(endFrame) && CGRectGetMinY(endFrame) < screenH - 12.0) {
+static void MVIHandleKeyboardShowNotification(NSNotification *note) {
+    CGRect kbFrame = [note.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
+    CGFloat screenH = UIScreen.mainScreen.bounds.size.height;
+    if (kbFrame.size.height < 80.0 || kbFrame.origin.y >= screenH - 30.0) {
         return;
     }
-    MVIFloatingButton *btn = [MVIFloatingButton shared];
-    btn.keyboardVisible = NO;
-    if (btn.superview) {
-        btn.hidden = YES;
-    }
+    UIWindow *win = [MVIComposerBridge activeHostWindow];
+    if (![MVIComposerBridge isSafeHostWindow:win]) return;
+    MVIPositionButtonAboveKeyboard(win, kbFrame);
 }
 
 static void MVIInstallKeyboardObservers(void) {
@@ -52,44 +42,43 @@ static void MVIInstallKeyboardObservers(void) {
                     object:nil
                      queue:[NSOperationQueue mainQueue]
                 usingBlock:^(NSNotification *note) {
-        CGRect kbFrame = [note.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
-        MVIShowFloatingButtonForKeyboard(kbFrame);
+        MVIHandleKeyboardShowNotification(note);
     }];
 
     [nc addObserverForName:UIKeyboardDidShowNotification
                     object:nil
                      queue:[NSOperationQueue mainQueue]
                 usingBlock:^(NSNotification *note) {
-        CGRect kbFrame = [note.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
-        MVIShowFloatingButtonForKeyboard(kbFrame);
+        MVIHandleKeyboardShowNotification(note);
     }];
 
-    [nc addObserverForName:UITextViewTextDidBeginEditingNotification
+    [nc addObserverForName:UIKeyboardDidChangeFrameNotification
                     object:nil
                      queue:[NSOperationQueue mainQueue]
                 usingBlock:^(NSNotification *note) {
-        MVIShowFloatingButtonForKeyboard(CGRectZero);
-    }];
-
-    [nc addObserverForName:UITextFieldTextDidBeginEditingNotification
-                    object:nil
-                     queue:[NSOperationQueue mainQueue]
-                usingBlock:^(NSNotification *note) {
-        MVIShowFloatingButtonForKeyboard(CGRectZero);
+        MVIHandleKeyboardShowNotification(note);
     }];
 
     [nc addObserverForName:UIKeyboardWillHideNotification
                     object:nil
                      queue:[NSOperationQueue mainQueue]
                 usingBlock:^(NSNotification *note) {
-        MVIHideFloatingButtonIfKeyboardGone(note);
+        MVIFloatingButton *btn = [MVIFloatingButton shared];
+        btn.keyboardVisible = NO;
+        if (btn.superview) {
+            btn.hidden = YES;
+        }
     }];
 
     [nc addObserverForName:UIKeyboardDidHideNotification
                     object:nil
                      queue:[NSOperationQueue mainQueue]
                 usingBlock:^(NSNotification *note) {
-        MVIHideFloatingButtonIfKeyboardGone(note);
+        MVIFloatingButton *btn = [MVIFloatingButton shared];
+        btn.keyboardVisible = NO;
+        if (btn.superview) {
+            btn.hidden = YES;
+        }
     }];
 }
 
