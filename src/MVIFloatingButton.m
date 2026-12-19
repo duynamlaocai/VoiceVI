@@ -103,6 +103,37 @@ static const CGFloat kButtonSize = 48.0;
     self.langBadge.backgroundColor = accent;
 }
 
+- (CGFloat)highestVisibleWindowLevel {
+    CGFloat maxLevel = 10000005.0;
+    for (UIWindow *w in UIApplication.sharedApplication.windows) {
+        if (w != self.overlayWindow && !w.hidden) {
+            maxLevel = MAX(maxLevel, w.windowLevel);
+        }
+    }
+    if (@available(iOS 13.0, *)) {
+        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+            if ([scene isKindOfClass:[UIWindowScene class]]) {
+                for (UIWindow *w in ((UIWindowScene *)scene).windows) {
+                    if (w != self.overlayWindow && !w.hidden) {
+                        maxLevel = MAX(maxLevel, w.windowLevel);
+                    }
+                }
+            }
+        }
+    }
+    return maxLevel;
+}
+
+- (void)raiseOverlayAboveAllWindows {
+    if (!self.overlayWindow) return;
+    CGFloat targetLevel = [self highestVisibleWindowLevel] + 1000.0;
+    self.overlayWindow.windowLevel = targetLevel;
+    self.overlayWindow.layer.zPosition = 999999.0;
+    if (self.superview) {
+        [self.superview bringSubviewToFront:self];
+    }
+}
+
 - (void)ensureOverlayWindowForHost:(UIWindow *)hostWindow {
     if (!self.overlayWindow) {
         if (@available(iOS 13.0, *)) {
@@ -116,8 +147,6 @@ static const CGFloat kButtonSize = 48.0;
         }
         self.overlayWindow.backgroundColor = UIColor.clearColor;
         self.overlayWindow.opaque = NO;
-        // Higher than UIRemoteKeyboardWindow (10000000.0) so the button never clips behind the keyboard
-        self.overlayWindow.windowLevel = 10000005.0;
         UIViewController *rootVC = [[UIViewController alloc] init];
         rootVC.view.backgroundColor = UIColor.clearColor;
         self.overlayWindow.rootViewController = rootVC;
@@ -127,8 +156,8 @@ static const CGFloat kButtonSize = 48.0;
         }
     }
     self.overlayWindow.frame = hostWindow.bounds;
-    self.overlayWindow.windowLevel = 10000005.0;
     self.overlayWindow.hidden = NO;
+    [self raiseOverlayAboveAllWindows];
 }
 
 - (void)setOverlayHidden:(BOOL)hidden {
@@ -263,6 +292,7 @@ static const CGFloat kButtonSize = 48.0;
 
     if (pan.state == UIGestureRecognizerStateBegan) {
         self.dragStartCenter = self.center;
+        [self raiseOverlayAboveAllWindows];
     } else if (pan.state == UIGestureRecognizerStateChanged) {
         CGPoint delta = [pan translationInView:container];
         self.center = CGPointMake(self.dragStartCenter.x + delta.x,

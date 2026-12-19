@@ -12,6 +12,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)attachToWindowIfNeeded:(UIWindow *)window;
 - (void)attachToExtensionViewController:(UIInputViewController *)inputVC;
 - (void)setOverlayHidden:(BOOL)hidden;
+- (void)raiseOverlayAboveAllWindows;
 - (void)refreshBadge;
 
 @end

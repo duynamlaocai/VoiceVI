@@ -181,6 +181,13 @@
             return;
         }
 
+        // Use Whisper/Groq API directly whenever an API key is configured and On-Device isn't forced.
+        if (cfg.sttEndpointURL.length > 0 && cfg.sttApiKey.length > 0 && !cfg.preferOnDevice) {
+            self.usingWhisperFallback = YES;
+            [self beginAudioRecorderInternalForWhisper:YES];
+            return;
+        }
+
         // Critical guard: tccd aborts with SIGABRT if NSSpeechRecognitionUsageDescription is missing.
         if (![MVISpeechEngine hasSpeechRecognitionUsageDescription]) {
             if (cfg.sttEndpointURL.length > 0 && cfg.sttApiKey.length > 0) {
@@ -618,7 +625,7 @@ forHTTPHeaderField:@"Content-Type"];
     appendField(@"language", [cfg shortLanguageCode]);
     appendField(@"response_format", @"json");
     if (lang == MVILanguageVI) {
-        appendField(@"prompt", @"Xin chào, hôm nay bạn khỏe không? Vâng, cảm ơn bạn nhiều nhé.");
+        appendField(@"prompt", @"Xin chào, hôm nay bạn khỏe không? đì, ơ đì mé, wtf, icon, xóa xóa xóa, dấu phẩy, dấu chấm.");
     }
 
     [body appendData:[[NSString stringWithFormat:@"--%@\r\n", boundary] dataUsingEncoding:NSUTF8StringEncoding]];
