@@ -25,8 +25,7 @@
 @property (nonatomic, strong) UITextView *transcriptView;
 @property (nonatomic, strong) UILabel *placeholderLabel;
 @property (nonatomic, strong) UIButton *clearButton;
-@property (nonatomic, strong) UIButton *copyButton;
-- (UIButton *)copyButton __attribute__((objc_method_family(none)));
+@property (nonatomic, strong) UIButton *btnCopy;
 @property (nonatomic, strong) UIButton *insertButton;
 
 @property (nonatomic, strong) UIView *audioActionRow;
@@ -172,10 +171,10 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     [self.transcriptContainer addSubview:self.placeholderLabel];
 
     self.clearButton = [self makeMiniActionButton:@"Xóa" color:[UIColor colorWithWhite:0.70 alpha:1.0] action:@selector(didTapClear)];
-    self.copyButton = [self makeMiniActionButton:@"Sao chép" color:[UIColor colorWithWhite:0.86 alpha:1.0] action:@selector(didTapCopy)];
+    self.btnCopy = [self makeMiniActionButton:@"Sao chép" color:[UIColor colorWithWhite:0.86 alpha:1.0] action:@selector(didTapCopy)];
     self.insertButton = [self makeMiniActionButton:@"Chèn vào chat" color:MVIColorHex(0x3B9EFF, 1.0) action:@selector(didTapInsert)];
     [self.transcriptContainer addSubview:self.clearButton];
-    [self.transcriptContainer addSubview:self.copyButton];
+    [self.transcriptContainer addSubview:self.btnCopy];
     [self.transcriptContainer addSubview:self.insertButton];
 
     // Audio mode action row (Play / Share voice note)
@@ -294,7 +293,7 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     CGFloat btnY = boxH - 30.0;
     self.clearButton.frame = CGRectMake(12, btnY, 46, 24);
     self.insertButton.frame = CGRectMake(self.transcriptContainer.bounds.size.width - 108, btnY, 96, 24);
-    self.copyButton.frame = CGRectMake(CGRectGetMinX(self.insertButton.frame) - 74, btnY, 68, 24);
+    self.btnCopy.frame = CGRectMake(CGRectGetMinX(self.insertButton.frame) - 74, btnY, 68, 24);
 
     self.audioActionRow.frame = CGRectMake(16, boxY + 26, w - 32, 40);
     CGFloat halfW = (self.audioActionRow.bounds.size.width - 12) * 0.5;
