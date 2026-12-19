@@ -26,6 +26,7 @@
 @property (nonatomic, strong) UILabel *placeholderLabel;
 @property (nonatomic, strong) UIButton *clearButton;
 @property (nonatomic, strong) UIButton *copyButton;
+- (UIButton *)copyButton __attribute__((objc_method_family(none)));
 @property (nonatomic, strong) UIButton *insertButton;
 
 @property (nonatomic, strong) UIView *audioActionRow;
