@@ -354,9 +354,9 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 
     // Top row
     CGFloat topY = 24.0;
-    self.langVIButton.frame = CGRectMake(16, topY, 54, 28);
-    self.langENButton.frame = CGRectMake(76, topY, 54, 28);
-    self.smartPunctButton.frame = CGRectMake(136, topY, 94, 28);
+    self.langVIButton.frame = CGRectMake(16, topY, 44, 28);
+    self.langENButton.frame = CGRectMake(66, topY, 44, 28);
+    self.smartPunctButton.frame = CGRectMake(116, topY, 94, 28);
     self.settingsButton.frame = CGRectMake(w - 46, topY - 2, 32, 32);
 
     // Status + Timer inside the top gap between "Dấu tự động" and Settings gear
@@ -593,11 +593,11 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     BOOL isVI = (cfg.language == MVILanguageVI);
     BOOL isText = (cfg.mode == MVIModeText);
 
-    [self.langVIButton setTitle:@"VN VI" forState:UIControlStateNormal];
+    [self.langVIButton setTitle:@"VI" forState:UIControlStateNormal];
     self.langVIButton.backgroundColor = isVI ? MVIColorHex(0x0A7CFF, 1.0) : MVIColorHex(0x27272B, 1.0);
     [self.langVIButton setTitleColor:(isVI ? UIColor.whiteColor : [UIColor colorWithWhite:0.78 alpha:1.0]) forState:UIControlStateNormal];
 
-    [self.langENButton setTitle:@"US EN" forState:UIControlStateNormal];
+    [self.langENButton setTitle:@"EN" forState:UIControlStateNormal];
     self.langENButton.backgroundColor = !isVI ? MVIColorHex(0x7C3AED, 1.0) : MVIColorHex(0x27272B, 1.0);
     [self.langENButton setTitleColor:(!isVI ? UIColor.whiteColor : [UIColor colorWithWhite:0.78 alpha:1.0]) forState:UIControlStateNormal];
 
