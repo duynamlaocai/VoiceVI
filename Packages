@@ -1,14 +1,16 @@
 Package: com.neon.voicevi
-Version: 1.0.0
+Version: 1.0.1
 Architecture: iphoneos-arm64
 Maintainer: Neon
 Installed-Size: 504
 Depends: mobilesubstrate | ellekit, firmware (>= 15.0)
-Filename: debs/com.neon.voicevi_1.0.0_iphoneos-arm64.deb
-Size: 84260
-MD5sum: 9cbeca6dd0df9ffcbd4e89637387437f
-SHA1: 9bf45ed9694f445e9f02a8d64a1d27be8b438d4f
-SHA256: af2cba550633eff5a365d779c8b6d81ba669582a1f8cdd5dd90c178dbdc9e71d
+Conflicts: com.neon.messengervoicevi
+Replaces: com.neon.messengervoicevi
+Filename: debs/com.neon.voicevi_1.0.1_iphoneos-arm64.deb
+Size: 84094
+MD5sum: 8bf5a1535918dcbbaae942a5bd6f8309
+SHA1: 383a50dc01a22fd98be688254c07338db63323a9
+SHA256: b0e24bc2d9327bf76ba96ca95b9a47b250fc91f3cc541e9e270ae7e0db4d17a2
 Section: Tweaks
 Description: Vietnamese & English voice-to-text for LabanKey with smart pause punctuation, spoken punctuation, offline pack, and habit memory.
 Author: Neon
