@@ -281,6 +281,69 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
         self.sheetView.frame = CGRectMake(0, h - sheetH, w, sheetH);
     }
 
+    BOOL compact = (sheetH <= 340.0);
+    if (compact) {
+        self.handleView.hidden = YES;
+        CGFloat topY = 8.0;
+        self.langVIButton.frame = CGRectMake(12, topY, 42, 26);
+        self.langENButton.frame = CGRectMake(58, topY, 42, 26);
+        self.smartPunctButton.frame = CGRectMake(106, topY, 90, 26);
+        self.closeButton.frame = CGRectMake(w - 40, topY - 2, 30, 30);
+        self.settingsButton.frame = CGRectMake(w - 74, topY - 2, 30, 30);
+
+        self.statusLabel.frame = CGRectMake(14, 38, w - 90, 18);
+        self.timerLabel.frame = CGRectMake(w - 74, 38, 60, 18);
+
+        BOOL showHabits = [MVIConfig shared].habitMemoryEnabled && ([MVIConfig shared].mode == MVIModeText);
+        self.habitScrollView.hidden = !showHabits;
+        self.habitScrollView.frame = CGRectMake(12, 58, w - 24, showHabits ? 24 : 0);
+
+        CGFloat boxY = showHabits ? 85.0 : 60.0;
+        CGFloat segH = 34.0;
+        CGFloat segY = sheetH - MAX(safeBottom, 6.0) - segH - 6.0;
+        CGFloat micSize = 54.0;
+        CGFloat micCenterY = segY - micSize * 0.5 - 8.0;
+        CGFloat boxH = MAX(52.0, (micCenterY - micSize * 0.5 - 8.0) - boxY);
+
+        self.transcriptContainer.frame = CGRectMake(12, boxY, w - 24, boxH);
+        self.transcriptView.frame = self.transcriptContainer.bounds;
+        self.placeholderLabel.frame = CGRectMake(10, 8, self.transcriptContainer.bounds.size.width - 20, 32);
+
+        CGFloat btnY = boxH - 26.0;
+        self.clearButton.frame = CGRectMake(10, btnY, 44, 22);
+        self.insertButton.frame = CGRectMake(self.transcriptContainer.bounds.size.width - 102, btnY, 92, 22);
+        self.btnCopy.frame = CGRectMake(CGRectGetMinX(self.insertButton.frame) - 70, btnY, 64, 22);
+
+        self.audioActionRow.frame = CGRectMake(12, boxY + 12, w - 24, 36);
+        CGFloat halfW = (self.audioActionRow.bounds.size.width - 10) * 0.5;
+        self.playAudioButton.frame = CGRectMake(0, 0, halfW, 34);
+        self.playAudioButton.layer.cornerRadius = 17.0;
+        self.shareAudioButton.frame = CGRectMake(halfW + 10, 0, halfW, 34);
+        self.shareAudioButton.layer.cornerRadius = 17.0;
+
+        CGFloat micCenterX = w * 0.5;
+        self.micButton.frame = CGRectMake(micCenterX - micSize * 0.5, micCenterY - micSize * 0.5, micSize, micSize);
+        self.micButton.layer.cornerRadius = micSize * 0.5;
+        CGFloat ringSize = micSize + 18.0;
+        self.pulseRingView.frame = CGRectMake(micCenterX - ringSize * 0.5, micCenterY - ringSize * 0.5, ringSize, ringSize);
+        self.pulseRingView.layer.cornerRadius = ringSize * 0.5;
+        CGFloat iconSize = 30.0;
+        self.micIcon.frame = CGRectMake((micSize - iconSize) * 0.5, (micSize - iconSize) * 0.5, iconSize, iconSize);
+
+        CGFloat segW = MIN(w - 32.0, 300.0);
+        CGFloat segX = (w - segW) * 0.5;
+        self.segmentTrack.frame = CGRectMake(segX, segY, segW, segH);
+        self.segmentTrack.layer.cornerRadius = segH * 0.5;
+        CGFloat itemW = (segW - 6.0) * 0.5;
+        self.audioModeButton.frame = CGRectMake(3.0, 3.0, itemW, segH - 6.0);
+        self.textModeButton.frame = CGRectMake(3.0 + itemW, 3.0, itemW, segH - 6.0);
+        self.segmentThumb.layer.cornerRadius = (segH - 6.0) * 0.5;
+        BOOL isText = ([MVIConfig shared].mode == MVIModeText);
+        self.segmentThumb.frame = isText ? self.textModeButton.frame : self.audioModeButton.frame;
+        return;
+    }
+
+    self.handleView.hidden = NO;
     // Handle
     self.handleView.frame = CGRectMake((w - 38) * 0.5, 9, 38, 5);
 

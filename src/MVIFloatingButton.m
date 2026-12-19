@@ -88,20 +88,20 @@ static const CGFloat kButtonSize = 48.0;
 }
 
 - (void)attachToExtensionViewController:(UIInputViewController *)inputVC {
-    if (!inputVC || !inputVC.inputView) return;
+    if (!inputVC) return;
+    UIView *container = inputVC.view ?: inputVC.inputView;
+    if (!container) return;
     self.extensionVC = inputVC;
     [MVIComposerBridge setActiveDocumentProxy:inputVC.textDocumentProxy];
-    [MVIComposerBridge setExtensionHostView:inputVC.inputView];
+    [MVIComposerBridge setExtensionHostView:container];
 
-    UIView *container = inputVC.inputView;
     if (self.superview != container) {
         [self removeFromSuperview];
         [container addSubview:self];
         CGFloat w = container.bounds.size.width > 0 ? container.bounds.size.width : 390.0;
-        self.center = CGPointMake(w - kButtonSize * 0.5 - 8.0, kButtonSize * 0.5 + 4.0);
-    } else {
-        [container bringSubviewToFront:self];
+        self.center = CGPointMake(w - kButtonSize * 0.5 - 8.0, kButtonSize * 0.5 + 36.0);
     }
+    [container bringSubviewToFront:self];
     [self refreshBadge];
 }
 
@@ -128,7 +128,7 @@ static const CGFloat kButtonSize = 48.0;
 - (void)handleTap {
     if ([MVIComposerBridge isAppExtension]) {
         UIInputViewController *vc = self.extensionVC;
-        UIView *container = vc.inputView ?: self.superview;
+        UIView *container = vc.view ?: (vc.inputView ?: self.superview);
         if (!container) return;
         [MVIComposerBridge setActiveDocumentProxy:vc.textDocumentProxy];
         [self.haptic impactOccurred];
