@@ -1,8 +1,8 @@
 {
 	Filter = {
 		Bundles = (
-			"com.vng.inputmethod.labankey",
-			"com.vng.inputmethod.labankey.keyboard",
+			"vn.com.vng.labankey",
+			"vn.com.vng.labankey.keyboard",
 		);
 	};
 }

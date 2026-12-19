@@ -1,22 +1,33 @@
 #!/bin/sh
 set -e
 
-KEY="NSSpeechRecognitionUsageDescription"
-DESC="MessengerVoiceVI sử dụng nhận dạng giọng nói để chuyển lời nói tiếng Việt/Anh thành văn bản."
+MIC_KEY="NSMicrophoneUsageDescription"
+MIC_DESC="LabanKey sử dụng micro để ghi âm và nhập liệu giọng nói tiếng Việt/Anh."
+SPEECH_KEY="NSSpeechRecognitionUsageDescription"
+SPEECH_DESC="LabanKey sử dụng nhận dạng giọng nói để chuyển lời nói tiếng Việt/Anh thành văn bản."
 
-for plist in /var/containers/Bundle/Application/*/Messenger.app/Info.plist; do
-    [ -f "$plist" ] || continue
+patch_key() {
+    plist="$1"
+    key="$2"
+    val="$3"
+    [ -f "$plist" ] || return 0
     if command -v plutil >/dev/null 2>&1; then
-        if ! plutil -key "$KEY" "$plist" >/dev/null 2>&1; then
-            plutil -key "$KEY" -string "$DESC" "$plist" >/dev/null 2>&1 || true
-            echo "[MessengerVoiceVI] Added $KEY to $plist"
+        if ! plutil -key "$key" "$plist" >/dev/null 2>&1; then
+            plutil -key "$key" -string "$val" "$plist" >/dev/null 2>&1 || true
+            echo "[LabanVoice] Added $key to $plist"
         fi
     elif command -v /usr/libexec/PlistBuddy >/dev/null 2>&1; then
-        if ! /usr/libexec/PlistBuddy -c "Print :$KEY" "$plist" >/dev/null 2>&1; then
-            /usr/libexec/PlistBuddy -c "Add :$KEY string $DESC" "$plist" >/dev/null 2>&1 || true
-            echo "[MessengerVoiceVI] Added $KEY to $plist"
+        if ! /usr/libexec/PlistBuddy -c "Print :$key" "$plist" >/dev/null 2>&1; then
+            /usr/libexec/PlistBuddy -c "Add :$key string $val" "$plist" >/dev/null 2>&1 || true
+            echo "[LabanVoice] Added $key to $plist"
         fi
     fi
+}
+
+for plist in /var/containers/Bundle/Application/*/LabanKey.app/Info.plist \
+             /var/containers/Bundle/Application/*/LabanKey.app/PlugIns/Keyboard.appex/Info.plist; do
+    patch_key "$plist" "$MIC_KEY" "$MIC_DESC"
+    patch_key "$plist" "$SPEECH_KEY" "$SPEECH_DESC"
 done
 
 exit 0

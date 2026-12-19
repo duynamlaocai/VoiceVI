@@ -6,7 +6,7 @@
 #import "MVIOfflinePackManager.h"
 #import "MVIHabitMemory.h"
 
-@interface MVIVoicePanel () <MVISpeechEngineDelegate, UITextViewDelegate>
+@interface MVIVoicePanel () <MVISpeechEngineDelegate>
 
 @property (nonatomic, strong) MVISpeechEngine *engine;
 
@@ -26,7 +26,8 @@
 @property (nonatomic, strong) NSMutableArray<UIView *> *hiddenExtensionSiblings;
 
 @property (nonatomic, strong) UIView *transcriptContainer;
-@property (nonatomic, strong) UITextView *transcriptView;
+@property (nonatomic, strong) UIScrollView *transcriptScrollView;
+@property (nonatomic, strong) UILabel *transcriptLabel;
 @property (nonatomic, strong) UILabel *placeholderLabel;
 @property (nonatomic, strong) UIButton *clearButton;
 @property (nonatomic, strong) UIButton *btnCopy;
@@ -163,15 +164,16 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     self.habitScrollView.alwaysBounceHorizontal = YES;
     [self.sheetView addSubview:self.habitScrollView];
 
-    self.transcriptView = [[UITextView alloc] init];
-    self.transcriptView.backgroundColor = UIColor.clearColor;
-    self.transcriptView.textColor = UIColor.whiteColor;
-    self.transcriptView.font = [UIFont systemFontOfSize:15.5 weight:UIFontWeightRegular];
-    self.transcriptView.delegate = self;
-    self.transcriptView.editable = ![MVIComposerBridge isAppExtension];
-    self.transcriptView.textContainerInset = UIEdgeInsetsMake(10, 10, 34, 10);
-    self.transcriptView.keyboardAppearance = UIKeyboardAppearanceDark;
-    [self.transcriptContainer addSubview:self.transcriptView];
+    self.transcriptScrollView = [[UIScrollView alloc] init];
+    self.transcriptScrollView.showsVerticalScrollIndicator = YES;
+    self.transcriptScrollView.alwaysBounceVertical = NO;
+    [self.transcriptContainer addSubview:self.transcriptScrollView];
+
+    self.transcriptLabel = [[UILabel alloc] init];
+    self.transcriptLabel.textColor = UIColor.whiteColor;
+    self.transcriptLabel.font = [UIFont systemFontOfSize:15.5 weight:UIFontWeightRegular];
+    self.transcriptLabel.numberOfLines = 0;
+    [self.transcriptScrollView addSubview:self.transcriptLabel];
 
     self.placeholderLabel = [[UILabel alloc] init];
     self.placeholderLabel.text = @"Nói tiếng Việt hoặc Anh. Hô \"phẩy\", \"chấm\", \"chấm hỏi\" hoặc ngắt nghỉ để tự thêm dấu , . ?";
@@ -309,7 +311,8 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
         CGFloat boxH = MAX(48.0, (micCenterY - micSize * 0.5 - 6.0) - boxY);
 
         self.transcriptContainer.frame = CGRectMake(12, boxY, w - 24, boxH);
-        self.transcriptView.frame = self.transcriptContainer.bounds;
+        self.transcriptScrollView.frame = CGRectMake(0, 0, self.transcriptContainer.bounds.size.width, MAX(20.0, boxH - 28.0));
+        [self layoutTranscriptLabel];
         self.placeholderLabel.frame = CGRectMake(10, 8, self.transcriptContainer.bounds.size.width - 20, 32);
 
         CGFloat btnY = boxH - 26.0;
@@ -371,7 +374,8 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     CGFloat boxY = showHabits ? 132.0 : 106.0;
     CGFloat boxH = 98.0;
     self.transcriptContainer.frame = CGRectMake(16, boxY, w - 32, boxH);
-    self.transcriptView.frame = self.transcriptContainer.bounds;
+    self.transcriptScrollView.frame = CGRectMake(0, 0, self.transcriptContainer.bounds.size.width, MAX(20.0, boxH - 32.0));
+    [self layoutTranscriptLabel];
     self.placeholderLabel.frame = CGRectMake(14, 12, self.transcriptContainer.bounds.size.width - 28, 38);
 
     CGFloat btnY = boxH - 30.0;
@@ -448,17 +452,33 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     self.habitScrollView.contentSize = CGSizeMake(MAX(x, 0.0), 28.0);
 }
 
+- (void)layoutTranscriptLabel {
+    CGFloat w = MAX(self.transcriptScrollView.bounds.size.width - 20.0, 40.0);
+    CGSize fit = [self.transcriptLabel sizeThatFits:CGSizeMake(w, 10000.0)];
+    self.transcriptLabel.frame = CGRectMake(10.0, 8.0, w, MAX(fit.height, 20.0));
+    self.transcriptScrollView.contentSize = CGSizeMake(self.transcriptScrollView.bounds.size.width, MAX(fit.height + 16.0, self.transcriptScrollView.bounds.size.height));
+}
+
+- (void)updateTranscriptText:(NSString *)text {
+    self.transcriptLabel.text = text ?: @"";
+    self.placeholderLabel.hidden = (self.transcriptLabel.text.length > 0);
+    [self layoutTranscriptLabel];
+    CGFloat maxOffset = MAX(0.0, self.transcriptScrollView.contentSize.height - self.transcriptScrollView.bounds.size.height);
+    if (maxOffset > 0.0) {
+        [self.transcriptScrollView setContentOffset:CGPointMake(0, maxOffset) animated:NO];
+    }
+}
+
 - (void)didTapHabitChip:(UIButton *)sender {
     NSString *phrase = sender.currentTitle;
     if (phrase.length == 0) return;
     [self.haptic impactOccurred];
-    NSString *cur = self.transcriptView.text ?: @"";
+    NSString *cur = self.transcriptLabel.text ?: @"";
     if (cur.length > 0 && ![[NSCharacterSet whitespaceAndNewlineCharacterSet]
                            characterIsMember:[cur characterAtIndex:cur.length - 1]]) {
         cur = [cur stringByAppendingString:@" "];
     }
-    self.transcriptView.text = [cur stringByAppendingString:phrase];
-    self.placeholderLabel.hidden = (self.transcriptView.text.length > 0);
+    [self updateTranscriptText:[cur stringByAppendingString:phrase]];
 }
 
 #pragma mark - Present / Dismiss
@@ -547,10 +567,6 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 }
 
 - (void)handleBackdropTap {
-    if (self.transcriptView.isFirstResponder) {
-        [self.transcriptView resignFirstResponder];
-        return;
-    }
     [self dismissPanel];
 }
 
@@ -604,7 +620,7 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     self.placeholderLabel.text = isVI
         ? @"Nói tiếng Việt. Hô \"phẩy\", \"chấm\", \"chấm hỏi\" hoặc ngắt nghỉ để tự ra dấu , . ?"
         : @"Speak English. Say \"comma\", \"period\", \"question mark\" or pause for auto , . ?";
-    self.placeholderLabel.hidden = (self.transcriptView.text.length > 0);
+    self.placeholderLabel.hidden = (self.transcriptLabel.text.length > 0);
 
     CGRect targetFrame = isText ? self.textModeButton.frame : self.audioModeButton.frame;
     if (animated) {
@@ -655,12 +671,11 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 }
 
 - (void)didTapClear {
-    self.transcriptView.text = @"";
-    self.placeholderLabel.hidden = NO;
+    [self updateTranscriptText:@""];
 }
 
 - (void)didTapCopy {
-    NSString *t = [self.transcriptView.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSString *t = [self.transcriptLabel.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (t.length == 0) return;
     [UIPasteboard generalPasteboard].string = t;
     [self.haptic impactOccurred];
@@ -668,7 +683,7 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 }
 
 - (void)didTapInsert {
-    NSString *t = [self.transcriptView.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSString *t = [self.transcriptLabel.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (t.length == 0) {
         [MVIComposerBridge showToast:@"Chưa có nội dung để chèn"];
         return;
@@ -928,12 +943,6 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     [topVC presentViewController:alert animated:YES completion:nil];
 }
 
-#pragma mark - UITextViewDelegate
-
-- (void)textViewDidChange:(UITextView *)textView {
-    self.placeholderLabel.hidden = (textView.text.length > 0);
-}
-
 #pragma mark - MVISpeechEngineDelegate
 
 - (void)speechEngine:(id)engine didChangeState:(MVIState)state statusText:(NSString *)statusText {
@@ -956,13 +965,7 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 }
 
 - (void)speechEngine:(id)engine didUpdateTranscript:(NSString *)text isFinal:(BOOL)isFinal {
-    self.transcriptView.text = text ?: @"";
-    self.placeholderLabel.hidden = (self.transcriptView.text.length > 0);
-
-    if (text.length > 0) {
-        NSRange end = NSMakeRange(text.length - 1, 1);
-        [self.transcriptView scrollRangeToVisible:end];
-    }
+    [self updateTranscriptText:text];
 
     if (isFinal && text.length > 0 && [MVIConfig shared].autoInsertOnStop) {
         [self insertTextAndMaybeClose:text];
