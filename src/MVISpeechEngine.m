@@ -87,7 +87,7 @@
     AVAudioSessionCategoryOptions opts = AVAudioSessionCategoryOptionDefaultToSpeaker |
                                          AVAudioSessionCategoryOptionAllowBluetooth;
     [session setCategory:AVAudioSessionCategoryPlayAndRecord
-                    mode:AVAudioSessionModeDefault
+                    mode:AVAudioSessionModeSpokenAudio
                  options:opts
                    error:error];
     if (error && *error) return;
@@ -473,9 +473,9 @@
 
     NSDictionary *settings = @{
         AVFormatIDKey: @(kAudioFormatMPEG4AAC),
-        AVSampleRateKey: forWhisper ? @16000.0 : @44100.0,
+        AVSampleRateKey: @44100.0,
         AVNumberOfChannelsKey: @1,
-        AVEncoderBitRateKey: forWhisper ? @32000 : @64000,
+        AVEncoderBitRateKey: forWhisper ? @96000 : @64000,
         AVEncoderAudioQualityKey: @(AVAudioQualityHigh),
     };
 
@@ -630,7 +630,7 @@ forHTTPHeaderField:@"Content-Type"];
     appendField(@"language", [cfg shortLanguageCode]);
     appendField(@"response_format", @"json");
     if (lang == MVILanguageVI) {
-        appendField(@"prompt", @"Xin chào, hôm nay bạn khỏe không? đì, ơ đì mé, wtf, icon, xóa xóa xóa, dấu phẩy, dấu chấm.");
+        appendField(@"prompt", @"Xin chào, hôm nay bạn khỏe không? Vâng, cảm ơn bạn nhiều nhé.");
     }
 
     [body appendData:[[NSString stringWithFormat:@"--%@\r\n", boundary] dataUsingEncoding:NSUTF8StringEncoding]];
@@ -707,8 +707,8 @@ forHTTPHeaderField:@"Content-Type"];
     [self updateState:MVIStateTranscribing status:@"Gemini đang nghe-chép..."];
 
     NSString *prompt = (lang == MVILanguageVI)
-        ? @"Chép lại chính xác nguyên văn lời nói trong đoạn âm thanh này bằng tiếng Việt (giữ đúng thanh điệu như đì, đi, ơ đì mé, wtf, icon, hoặc từ tiếng Anh xen kẽ nếu có). Chỉ trả về đúng văn bản đã nói, không thêm giải thích hay dấu ngoặc kép."
-        : @"Transcribe the exact spoken words in this audio in English. Return only the transcribed text with natural punctuation, no explanations or quotes.";
+        ? @"Nghe đoạn âm thanh và chép lại CHÍNH XÁC từng chữ người nói đã phát âm bằng tiếng Việt (có thể xen từ tiếng Anh). Tuyệt đối không bịa thêm chữ, không suy diễn, không giải thích, không thêm dấu ngoặc kép."
+        : @"Transcribe the exact spoken words in this audio in English. Do not invent words, explain, or add quotes.";
 
     NSDictionary *payload = @{
         @"contents": @[

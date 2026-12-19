@@ -124,7 +124,54 @@ static const CGFloat kButtonSize = 48.0;
     return maxLevel;
 }
 
+- (UIWindow *)activeKeyboardWindow {
+    UIWindow *textEffects = nil;
+    NSMutableArray<UIWindow *> *all = [NSMutableArray array];
+    if (UIApplication.sharedApplication.windows.count > 0) {
+        [all addObjectsFromArray:UIApplication.sharedApplication.windows];
+    }
+    if (@available(iOS 13.0, *)) {
+        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+            if ([scene isKindOfClass:[UIWindowScene class]]) {
+                [all addObjectsFromArray:((UIWindowScene *)scene).windows];
+            }
+        }
+    }
+    for (UIWindow *w in all) {
+        if (w == self.overlayWindow || w.hidden || w.bounds.size.height <= 0) continue;
+        NSString *cls = NSStringFromClass([w class]);
+        if ([cls isEqualToString:@"UIRemoteKeyboardWindow"]) {
+            return w;
+        }
+        if ([cls isEqualToString:@"UITextEffectsWindow"] && !textEffects) {
+            textEffects = w;
+        }
+    }
+    return textEffects;
+}
+
 - (void)raiseOverlayAboveAllWindows {
+    UIWindow *kbWin = [self activeKeyboardWindow];
+    if (kbWin) {
+        if (self.superview != kbWin) {
+            CGPoint prevCenter = self.center;
+            BOOL hadPos = (self.superview != nil);
+            [self removeFromSuperview];
+            [kbWin addSubview:self];
+            if (hadPos) {
+                self.center = prevCenter;
+            } else {
+                [self restoreOrPlaceDefaultPositionInWindow:kbWin];
+            }
+        }
+        if (self.overlayWindow) {
+            self.overlayWindow.hidden = YES;
+        }
+        self.layer.zPosition = 999999.0;
+        [kbWin bringSubviewToFront:self];
+        return;
+    }
+
     if (!self.overlayWindow) return;
     CGFloat targetLevel = [self highestVisibleWindowLevel] + 1000.0;
     self.overlayWindow.windowLevel = targetLevel;
@@ -162,14 +209,36 @@ static const CGFloat kButtonSize = 48.0;
 
 - (void)setOverlayHidden:(BOOL)hidden {
     self.hidden = hidden;
-    if (self.overlayWindow) {
-        self.overlayWindow.hidden = hidden;
+    if (hidden) {
+        if (self.overlayWindow) {
+            self.overlayWindow.hidden = YES;
+        }
+    } else if (![self activeKeyboardWindow] && self.overlayWindow) {
+        self.overlayWindow.hidden = NO;
     }
 }
 
 - (void)attachToWindowIfNeeded:(UIWindow *)window {
     if (![MVIComposerBridge isSafeHostWindow:window]) return;
     self.hostWindow = window;
+
+    UIWindow *kbWin = [self activeKeyboardWindow];
+    if (kbWin) {
+        if (self.overlayWindow) {
+            self.overlayWindow.hidden = YES;
+        }
+        if (self.superview != kbWin) {
+            [self removeFromSuperview];
+            [kbWin addSubview:self];
+            [self restoreOrPlaceDefaultPositionInWindow:kbWin];
+        } else {
+            [kbWin bringSubviewToFront:self];
+        }
+        self.layer.zPosition = 999999.0;
+        [self refreshBadge];
+        return;
+    }
+
     [self ensureOverlayWindowForHost:window];
     UIView *container = self.overlayWindow.rootViewController.view;
     if (self.superview != container) {
