@@ -5,6 +5,7 @@ NS_ASSUME_NONNULL_BEGIN
 @interface MVIFloatingButton : UIView
 
 @property (nonatomic, assign) BOOL keyboardVisible;
+@property (nonatomic, assign) CGFloat keyboardTopY;
 @property (nonatomic, readonly) BOOL isPanelOpen;
 
 + (instancetype)shared;

@@ -229,22 +229,22 @@ typedef NS_ENUM(NSInteger, MVIActionRow) {
     __block NSTimer *countdownTimer = nil;
 
     UIViewController *boxVC = [[UIViewController alloc] init];
-    boxVC.preferredContentSize = CGSizeMake(260, 52);
+    boxVC.preferredContentSize = CGSizeMake(260, 44);
 
     UIButton *chkBox = [UIButton buttonWithType:UIButtonTypeCustom];
-    chkBox.frame = CGRectMake(8, 8, 36, 36);
-    chkBox.layer.cornerRadius = 8.0;
-    chkBox.layer.borderWidth = 2.0;
+    chkBox.frame = CGRectMake(12, 11, 22, 22);
+    chkBox.layer.cornerRadius = 5.0;
+    chkBox.layer.borderWidth = 1.6;
     chkBox.layer.borderColor = UIColor.systemBlueColor.CGColor;
     chkBox.backgroundColor = UIColor.clearColor;
-    chkBox.titleLabel.font = [UIFont systemFontOfSize:22.0 weight:UIFontWeightBold];
+    chkBox.titleLabel.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightBold];
     [chkBox setTitle:@"" forState:UIControlStateNormal];
     [chkBox setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
     [boxVC.view addSubview:chkBox];
 
-    UILabel *termsLbl = [[UILabel alloc] initWithFrame:CGRectMake(52, 6, 200, 40)];
+    UILabel *termsLbl = [[UILabel alloc] initWithFrame:CGRectMake(42, 4, 210, 36)];
     termsLbl.text = @"Tôi đã đọc và đồng ý điều khoản";
-    termsLbl.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightMedium];
+    termsLbl.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightMedium];
     termsLbl.textColor = UIColor.labelColor;
     termsLbl.numberOfLines = 2;
     termsLbl.userInteractionEnabled = NO;

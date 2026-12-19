@@ -120,15 +120,25 @@ static const CGFloat kButtonSize = 48.0;
     [self refreshBadge];
 }
 
+- (CGFloat)clampedMaxYInBounds:(CGRect)bounds safeBottom:(CGFloat)safeBottom {
+    CGFloat maxY = bounds.size.height - MAX(safeBottom + kButtonSize * 0.5 + 12.0, kButtonSize * 0.5 + 24.0);
+    if (self.keyboardVisible && self.keyboardTopY > 120.0 && self.keyboardTopY < bounds.size.height - 40.0) {
+        CGFloat aboveKb = self.keyboardTopY - kButtonSize * 0.5 - 10.0;
+        maxY = MIN(maxY, aboveKb);
+    }
+    return MAX(maxY, 96.0);
+}
+
 - (void)restoreOrPlaceDefaultPositionInWindow:(UIWindow *)window {
     MVIConfig *cfg = [MVIConfig shared];
     CGRect bounds = window.bounds;
+    CGFloat safeBottom = 0.0;
     CGFloat minY = 96.0;
-    CGFloat maxY = bounds.size.height - 130.0;
     if (@available(iOS 11.0, *)) {
         minY = MAX(window.safeAreaInsets.top + 56.0, 90.0);
-        maxY = bounds.size.height - MAX(window.safeAreaInsets.bottom + 98.0, 120.0);
+        safeBottom = window.safeAreaInsets.bottom;
     }
+    CGFloat maxY = [self clampedMaxYInBounds:bounds safeBottom:safeBottom];
 
     if (cfg.hasSavedFloatingPosition) {
         CGFloat x = MIN(MAX((CGFloat)cfg.floatingX, kButtonSize * 0.5 + 8.0), bounds.size.width - kButtonSize * 0.5 - 8.0);
@@ -136,7 +146,7 @@ static const CGFloat kButtonSize = 48.0;
         self.center = CGPointMake(x, y);
     } else {
         self.center = CGPointMake(bounds.size.width - kButtonSize * 0.5 - 10.0,
-                                  bounds.size.height * 0.72);
+                                  MIN(bounds.size.height * 0.72, maxY));
     }
 }
 
@@ -211,11 +221,12 @@ static const CGFloat kButtonSize = 48.0;
     } else if (pan.state == UIGestureRecognizerStateEnded || pan.state == UIGestureRecognizerStateCancelled) {
         CGRect bounds = container.bounds;
         CGFloat minY = 90.0;
-        CGFloat maxY = bounds.size.height - 110.0;
+        CGFloat safeBottom = 0.0;
         if (@available(iOS 11.0, *)) {
             minY = MAX(container.safeAreaInsets.top + 56.0, 90.0);
-            maxY = bounds.size.height - MAX(container.safeAreaInsets.bottom + 84.0, 110.0);
+            safeBottom = container.safeAreaInsets.bottom;
         }
+        CGFloat maxY = [self clampedMaxYInBounds:bounds safeBottom:safeBottom];
         CGFloat snapX = (self.center.x < bounds.size.width * 0.5)
             ? (kButtonSize * 0.5 + 8.0)
             : (bounds.size.width - kButtonSize * 0.5 - 8.0);

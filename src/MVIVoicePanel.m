@@ -754,11 +754,47 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
         [MVIComposerBridge showToast:@"Chưa có bản ghi âm để gửi"];
         return;
     }
+
     NSData *audioData = [NSData dataWithContentsOfURL:url];
     if (audioData.length > 0) {
-        [[UIPasteboard generalPasteboard] setData:audioData forPasteboardType:@"com.apple.m4a-audio"];
+        UIPasteboard *pb = [UIPasteboard generalPasteboard];
+        [pb setItems:@[
+            @{
+                @"com.apple.m4a-audio": audioData,
+                @"public.mpeg-4-audio": audioData,
+                @"public.file-url": url,
+            }
+        ]];
     }
-    [self didTapShareAudio];
+
+    self.hidden = YES;
+    UIView<UITextInput> *target = [MVIComposerBridge findComposerInputExcluding:self];
+    BOOL pasted = NO;
+    if (target) {
+        if (!target.isFirstResponder) {
+            [target becomeFirstResponder];
+        }
+        if ([target canPerformAction:@selector(paste:) withSender:nil]) {
+            @try {
+                [target paste:nil];
+                pasted = YES;
+            } @catch (NSException *ignored) {}
+        }
+    }
+    if (!pasted) {
+        @try {
+            pasted = [[UIApplication sharedApplication] sendAction:@selector(paste:) to:nil from:nil forEvent:nil];
+        } @catch (NSException *ignored) {}
+    }
+
+    [self.haptic impactOccurred];
+    if (pasted) {
+        [MVIComposerBridge showToast:@"Đã dán bản ghi âm vào ô nhập"];
+        [self dismissPanel];
+    } else {
+        [MVIComposerBridge showToast:@"Đã chép bản ghi âm — chạm giữ ô nhập để Dán"];
+        [self dismissPanel];
+    }
 }
 
 - (void)didTapShareAudio {
