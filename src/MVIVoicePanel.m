@@ -183,10 +183,10 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 
     self.clearButton = [self makeMiniActionButton:@"Xóa" color:[UIColor colorWithWhite:0.70 alpha:1.0] action:@selector(didTapClear)];
     self.btnCopy = [self makeMiniActionButton:@"Sao chép" color:[UIColor colorWithWhite:0.86 alpha:1.0] action:@selector(didTapCopy)];
+    self.btnCopy.hidden = YES;
     self.insertButton = [self makeMiniActionButton:@"Chèn vào chat" color:MVIColorHex(0x3B9EFF, 1.0) action:@selector(didTapInsert)];
     self.insertButton.hidden = YES;
     [self.transcriptContainer addSubview:self.clearButton];
-    [self.transcriptContainer addSubview:self.btnCopy];
 
     // Audio mode action row (Play / Share voice note)
     self.audioActionRow = [[UIView alloc] init];

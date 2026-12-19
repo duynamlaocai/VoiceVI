@@ -120,6 +120,61 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
     return NO;
 }
 
++ (NSString *)emojiForClause:(NSString *)clause {
+    NSString *c = [self normalizeClause:clause];
+    if (c.length == 0) return @"😊";
+
+    NSArray<NSArray *> *buckets = @[
+        @[@[@"yêu", @"thương", @"nhớ", @"thích", @"tim", @"trái tim", @"hôn", @"crush", @"love", @"miss", @"heart"], @"❤️"],
+        @[@[@"cười", @"haha", @"hihi", @"huhu", @"buồn cười", @"hài", @"vãi", @"chưởng", @"lol", @"funny"], @"😂"],
+        @[@[@"buồn", @"khóc", @"tủi", @"chán", @"mệt", @"cô đơn", @"đau", @"sad", @"cry", @"tired"], @"😢"],
+        @[@[@"giận", @"bực", @"tức", @"cay", @"ghét", @"bực mình", @"angry", @"mad"], @"😡"],
+        @[@[@"ngạc nhiên", @"trời ơi", @"bất ngờ", @"ủa", @"sốc", @"wow", @"omg"], @"😮"],
+        @[@[@"ok", @"ô kê", @"chốt", @"duyệt", @"đồng ý", @"chuẩn", @"like", @"tuyệt vời", @"ngon"], @"👍"],
+        @[@[@"cảm ơn", @"cám ơn", @"thanks", @"thank", @"tks", @"biết ơn"], @"🙏"],
+        @[@[@"ngủ", @"buồn ngủ", @"khuya", @"ngon giấc", @"sleep", @"night"], @"😴"],
+        @[@[@"ăn", @"đói", @"cơm", @"phở", @"bánh", @"ngon quá", @"nhậu", @"bia", @"cà phê", @"trà sữa"], @"😋"],
+        @[@[@"chúc mừng", @"sinh nhật", @"thắng", @"trúng", @"tiền", @"vui quá", @"party", @"happy"], @"🎉"],
+        @[@[@"lửa", @"cháy", @"nóng", @"hot", @"fire"], @"🔥"],
+        @[@[@"hoa", @"xinh", @"đẹp", @"flower"], @"🌸"],
+    ];
+
+    for (NSArray *bucket in buckets) {
+        NSArray<NSString *> *kws = bucket[0];
+        NSString *emoji = bucket[1];
+        for (NSString *kw in kws) {
+            if ([c containsString:kw]) {
+                return emoji;
+            }
+        }
+    }
+    return @"😊";
+}
+
++ (NSString *)applySpokenEmojiCommands:(NSString *)input {
+    if (input.length == 0) return @"";
+    NSString *pattern = @"(?:^|(?<=\\s))(?:thêm\\s+|chèn\\s+|đọc\\s+)?(?:chữ\\s+)?(?:icon|biểu\\s+cảm)(?:\\s+(tim|trái\\s+tim|cười|khóc|buồn|giận|like|ok|hoa|lửa|ngủ|chúc\\s+mừng|cảm\\s+ơn))?(?=$|[\\s,.;:!?])";
+    NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:pattern
+                                                                        options:NSRegularExpressionCaseInsensitive
+                                                                          error:nil];
+    if (!re) return input;
+
+    NSMutableString *out = [input mutableCopy];
+    NSArray<NSTextCheckingResult *> *matches = [re matchesInString:out options:0 range:NSMakeRange(0, out.length)];
+    for (NSTextCheckingResult *m in [matches reverseObjectEnumerator]) {
+        NSRange fullRange = m.range;
+        NSString *explicitHint = (m.numberOfRanges > 1 && m.range.location != NSNotFound && [m rangeAtIndex:1].location != NSNotFound)
+            ? [out substringWithRange:[m rangeAtIndex:1]]
+            : @"";
+        NSString *context = explicitHint.length > 0
+            ? explicitHint
+            : [self lastClauseFromText:[out substringToIndex:fullRange.location]];
+        NSString *emoji = [self emojiForClause:context];
+        [out replaceCharactersInRange:fullRange withString:emoji];
+    }
+    return [out copy];
+}
+
 + (NSString *)applySpokenPunctuationCommands:(NSString *)input language:(MVILanguage)language {
     if (input.length == 0) return @"";
     NSString *s = [input precomposedStringWithCanonicalMapping];
@@ -335,7 +390,8 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
         }
     }
 
-    NSString *result = [self applySpokenPunctuationCommands:builder language:language];
+    NSString *result = [self applySpokenEmojiCommands:builder];
+    result = [self applySpokenPunctuationCommands:result language:language];
     result = [self cleanupSpacingAndCase:result language:language];
 
     if (isFinal && result.length > 0 && !MVIEndsWithPunctuation(result)) {
@@ -351,7 +407,8 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
                 language:(MVILanguage)language
                  isFinal:(BOOL)isFinal {
     if (rawText.length == 0) return @"";
-    NSString *result = [self applySpokenPunctuationCommands:rawText language:language];
+    NSString *result = [self applySpokenEmojiCommands:rawText];
+    result = [self applySpokenPunctuationCommands:result language:language];
     result = [self cleanupSpacingAndCase:result language:language];
 
     if (isFinal && result.length > 0 && !MVIEndsWithPunctuation(result)) {
