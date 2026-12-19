@@ -229,6 +229,8 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
             // Normalize slang / misrecognized phrases to "wtf"
             @[[NSString stringWithFormat:@"%@ơ\\s+đ[iìị][t]?\\s+m[eéẹ]%@", wbL, wbR], @"wtf"],
             @[[NSString stringWithFormat:@"%@đ[iìị][t]?\\s+m[eéẹ]%@", wbL, wbR], @"wtf"],
+            @[[NSString stringWithFormat:@"%@ơ\\s+đi\\s+mé%@", wbL, wbR], @"wtf"],
+            @[[NSString stringWithFormat:@"%@đi\\s+mé%@", wbL, wbR], @"wtf"],
 
             @[[NSString stringWithFormat:@"%@dấu\\s+chấm\\s+hỏi%@", wbL, wbR], @"?"],
             @[[NSString stringWithFormat:@"%@chấm\\s+hỏi%@", wbL, wbR], @"?"],

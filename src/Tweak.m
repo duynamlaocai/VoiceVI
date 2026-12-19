@@ -12,22 +12,15 @@ static void MVIPositionButtonAboveKeyboard(UIWindow *win, CGRect kbEndFrame) {
         btn.keyboardTopY = kbEndFrame.origin.y;
     }
     [btn attachToWindowIfNeeded:win];
-    btn.hidden = NO;
+    [btn setOverlayHidden:NO];
 
-    if (kbEndFrame.size.height > 40.0) {
+    if (kbEndFrame.size.height > 40.0 && ![MVIConfig shared].hasSavedFloatingPosition) {
         CGFloat maxAllowedY = kbEndFrame.origin.y - btn.bounds.size.height * 0.5 - 56.0;
-        if (![MVIConfig shared].hasSavedFloatingPosition) {
-            CGFloat x = win.bounds.size.width - btn.bounds.size.width * 0.5 - 12.0;
-            CGFloat y = MAX(maxAllowedY, 90.0);
-            [UIView animateWithDuration:0.20 animations:^{
-                btn.center = CGPointMake(x, y);
-            }];
-        } else if (btn.center.y > maxAllowedY) {
-            CGFloat clampedY = MAX(maxAllowedY, 90.0);
-            [UIView animateWithDuration:0.20 animations:^{
-                btn.center = CGPointMake(btn.center.x, clampedY);
-            }];
-        }
+        CGFloat x = win.bounds.size.width - btn.bounds.size.width * 0.5 - 12.0;
+        CGFloat y = MAX(maxAllowedY, 90.0);
+        [UIView animateWithDuration:0.20 animations:^{
+            btn.center = CGPointMake(x, y);
+        }];
     }
 }
 
@@ -80,8 +73,8 @@ static void MVIInstallKeyboardObservers(void) {
         }
         MVIFloatingButton *btn = [MVIFloatingButton shared];
         btn.keyboardVisible = NO;
-        if (btn.superview) {
-            btn.hidden = YES;
+        if (!btn.isPanelOpen) {
+            [btn setOverlayHidden:YES];
         }
     }];
 
@@ -91,8 +84,8 @@ static void MVIInstallKeyboardObservers(void) {
                 usingBlock:^(NSNotification *note) {
         MVIFloatingButton *btn = [MVIFloatingButton shared];
         btn.keyboardVisible = NO;
-        if (btn.superview) {
-            btn.hidden = YES;
+        if (!btn.isPanelOpen) {
+            [btn setOverlayHidden:YES];
         }
     }];
 }

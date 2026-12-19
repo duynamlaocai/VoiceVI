@@ -11,6 +11,7 @@ NS_ASSUME_NONNULL_BEGIN
 + (instancetype)shared;
 - (void)attachToWindowIfNeeded:(UIWindow *)window;
 - (void)attachToExtensionViewController:(UIInputViewController *)inputVC;
+- (void)setOverlayHidden:(BOOL)hidden;
 - (void)refreshBadge;
 
 @end

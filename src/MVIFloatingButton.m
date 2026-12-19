@@ -6,7 +6,21 @@
 
 static const CGFloat kButtonSize = 48.0;
 
+@interface MVIOverlayWindow : UIWindow
+@end
+
+@implementation MVIOverlayWindow
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *hit = [super hitTest:point withEvent:event];
+    if (hit == self || hit == self.rootViewController.view) {
+        return nil;
+    }
+    return hit;
+}
+@end
+
 @interface MVIFloatingButton ()
+@property (nonatomic, strong) MVIOverlayWindow *overlayWindow;
 @property (nonatomic, strong) MVIIconView *iconView;
 @property (nonatomic, strong) UILabel *langBadge;
 @property (nonatomic, strong) MVIVoicePanel *activePanel;
@@ -89,15 +103,52 @@ static const CGFloat kButtonSize = 48.0;
     self.langBadge.backgroundColor = accent;
 }
 
+- (void)ensureOverlayWindowForHost:(UIWindow *)hostWindow {
+    if (!self.overlayWindow) {
+        if (@available(iOS 13.0, *)) {
+            if (hostWindow.windowScene) {
+                self.overlayWindow = [[MVIOverlayWindow alloc] initWithWindowScene:hostWindow.windowScene];
+            } else {
+                self.overlayWindow = [[MVIOverlayWindow alloc] initWithFrame:hostWindow.bounds];
+            }
+        } else {
+            self.overlayWindow = [[MVIOverlayWindow alloc] initWithFrame:hostWindow.bounds];
+        }
+        self.overlayWindow.backgroundColor = UIColor.clearColor;
+        self.overlayWindow.opaque = NO;
+        // Higher than UIRemoteKeyboardWindow (10000000.0) so the button never clips behind the keyboard
+        self.overlayWindow.windowLevel = 10000005.0;
+        UIViewController *rootVC = [[UIViewController alloc] init];
+        rootVC.view.backgroundColor = UIColor.clearColor;
+        self.overlayWindow.rootViewController = rootVC;
+    } else if (@available(iOS 13.0, *)) {
+        if (hostWindow.windowScene && self.overlayWindow.windowScene != hostWindow.windowScene) {
+            self.overlayWindow.windowScene = hostWindow.windowScene;
+        }
+    }
+    self.overlayWindow.frame = hostWindow.bounds;
+    self.overlayWindow.windowLevel = 10000005.0;
+    self.overlayWindow.hidden = NO;
+}
+
+- (void)setOverlayHidden:(BOOL)hidden {
+    self.hidden = hidden;
+    if (self.overlayWindow) {
+        self.overlayWindow.hidden = hidden;
+    }
+}
+
 - (void)attachToWindowIfNeeded:(UIWindow *)window {
     if (![MVIComposerBridge isSafeHostWindow:window]) return;
-    if (self.superview != window) {
+    self.hostWindow = window;
+    [self ensureOverlayWindowForHost:window];
+    UIView *container = self.overlayWindow.rootViewController.view;
+    if (self.superview != container) {
         [self removeFromSuperview];
-        [window addSubview:self];
-        self.hostWindow = window;
-        [self restoreOrPlaceDefaultPositionInWindow:window];
+        [container addSubview:self];
+        [self restoreOrPlaceDefaultPositionInWindow:container];
     } else {
-        [window bringSubviewToFront:self];
+        [container bringSubviewToFront:self];
     }
     [self refreshBadge];
 }
@@ -122,21 +173,17 @@ static const CGFloat kButtonSize = 48.0;
 
 - (CGFloat)clampedMaxYInBounds:(CGRect)bounds safeBottom:(CGFloat)safeBottom {
     CGFloat maxY = bounds.size.height - MAX(safeBottom + kButtonSize * 0.5 + 12.0, kButtonSize * 0.5 + 24.0);
-    if (self.keyboardVisible && self.keyboardTopY > 120.0 && self.keyboardTopY < bounds.size.height - 40.0) {
-        CGFloat aboveKb = self.keyboardTopY - kButtonSize * 0.5 - 56.0;
-        maxY = MIN(maxY, aboveKb);
-    }
     return MAX(maxY, 96.0);
 }
 
-- (void)restoreOrPlaceDefaultPositionInWindow:(UIWindow *)window {
+- (void)restoreOrPlaceDefaultPositionInWindow:(UIView *)container {
     MVIConfig *cfg = [MVIConfig shared];
-    CGRect bounds = window.bounds;
+    CGRect bounds = container.bounds;
     CGFloat safeBottom = 0.0;
     CGFloat minY = 96.0;
     if (@available(iOS 11.0, *)) {
-        minY = MAX(window.safeAreaInsets.top + 56.0, 90.0);
-        safeBottom = window.safeAreaInsets.bottom;
+        minY = MAX(container.safeAreaInsets.top + 56.0, 90.0);
+        safeBottom = container.safeAreaInsets.bottom;
     }
     CGFloat maxY = [self clampedMaxYInBounds:bounds safeBottom:safeBottom];
 
@@ -145,8 +192,10 @@ static const CGFloat kButtonSize = 48.0;
         CGFloat y = MIN(MAX((CGFloat)cfg.floatingY, minY), maxY);
         self.center = CGPointMake(x, y);
     } else {
-        self.center = CGPointMake(bounds.size.width - kButtonSize * 0.5 - 10.0,
-                                  MIN(bounds.size.height * 0.72, maxY));
+        CGFloat defaultY = (self.keyboardTopY > 120.0 && self.keyboardTopY < bounds.size.height - 40.0)
+            ? MAX(self.keyboardTopY - kButtonSize * 0.5 - 56.0, minY)
+            : MIN(bounds.size.height * 0.72, maxY);
+        self.center = CGPointMake(bounds.size.width - kButtonSize * 0.5 - 10.0, defaultY);
     }
 }
 
@@ -191,7 +240,7 @@ static const CGFloat kButtonSize = 48.0;
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) return;
         self.activePanel = nil;
-        self.hidden = !self.keyboardVisible;
+        [self setOverlayHidden:!self.keyboardVisible];
         [self refreshBadge];
     };
     self.activePanel = panel;
