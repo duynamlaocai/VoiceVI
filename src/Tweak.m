@@ -4,72 +4,71 @@
 #import "MVIFloatingButton.h"
 
 static BOOL gInstalled = NO;
-static NSMutableSet<NSString *> *gSwizzledClasses = nil;
-static NSMutableDictionary<NSString *, NSValue *> *gOrigViewDidAppear = nil;
-static NSMutableDictionary<NSString *, NSValue *> *gOrigViewDidLayout = nil;
+static NSMutableSet<NSString *> *gSwizzledAppear = nil;
+static NSMutableSet<NSString *> *gSwizzledLayout = nil;
 
-static void MVIInputVC_viewDidAppear(UIInputViewController *self, SEL _cmd, BOOL animated) {
-    NSString *clsName = NSStringFromClass([self class]);
-    NSValue *val = gOrigViewDidAppear[clsName];
-    if (val) {
-        IMP orig = [val pointerValue];
-        if (orig) ((void (*)(id, SEL, BOOL))orig)(self, _cmd, animated);
+static BOOL MVIClassIsSubclassOf(Class cls, Class baseCls) {
+    for (Class s = cls; s != Nil; s = class_getSuperclass(s)) {
+        if (s == baseCls) return YES;
     }
-    if ([self isKindOfClass:[UIInputViewController class]]) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [[MVIFloatingButton shared] attachToExtensionViewController:self];
-        });
-    }
-}
-
-static void MVIInputVC_viewDidLayoutSubviews(UIInputViewController *self, SEL _cmd) {
-    NSString *clsName = NSStringFromClass([self class]);
-    NSValue *val = gOrigViewDidLayout[clsName];
-    if (val) {
-        IMP orig = [val pointerValue];
-        if (orig) ((void (*)(id, SEL))orig)(self, _cmd);
-    }
-    if ([self isKindOfClass:[UIInputViewController class]]) {
-        MVIFloatingButton *btn = [MVIFloatingButton shared];
-        UIView *host = self.view ?: self.inputView;
-        if (host && btn.superview == host) {
-            [host bringSubviewToFront:btn];
-        } else if (host && !btn.superview) {
-            [[MVIFloatingButton shared] attachToExtensionViewController:self];
-        }
-    }
+    return NO;
 }
 
 static void MVISwizzleInputVCClass(Class cls) {
     if (!cls) return;
     NSString *clsName = NSStringFromClass(cls);
-    if (!clsName || [gSwizzledClasses containsObject:clsName]) return;
-    [gSwizzledClasses addObject:clsName];
+    if (!clsName) return;
 
-    Method mAppear = class_getInstanceMethod(cls, @selector(viewDidAppear:));
-    if (mAppear && method_getImplementation(mAppear) != (IMP)MVIInputVC_viewDidAppear) {
-        // Only swizzle if this class actually implements viewDidAppear: or is base UIInputViewController
-        if (cls == [UIInputViewController class] ||
-            class_getInstanceMethod(class_getSuperclass(cls), @selector(viewDidAppear:)) != mAppear) {
-            IMP orig = method_setImplementation(mAppear, (IMP)MVIInputVC_viewDidAppear);
-            if (orig) gOrigViewDidAppear[clsName] = [NSValue valueWithPointer:orig];
+    // Swizzle viewDidAppear: with per-class captured IMP (prevents super-call recursion).
+    if (![gSwizzledAppear containsObject:clsName]) {
+        Method mAppear = class_getInstanceMethod(cls, @selector(viewDidAppear:));
+        Class superCls = class_getSuperclass(cls);
+        Method superAppear = superCls ? class_getInstanceMethod(superCls, @selector(viewDidAppear:)) : NULL;
+        if (mAppear && (cls == [UIInputViewController class] || mAppear != superAppear)) {
+            [gSwizzledAppear addObject:clsName];
+            IMP orig = method_getImplementation(mAppear);
+            IMP replacement = imp_implementationWithBlock(^(UIInputViewController *vc, BOOL animated) {
+                if (orig) {
+                    ((void (*)(id, SEL, BOOL))orig)(vc, @selector(viewDidAppear:), animated);
+                }
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [[MVIFloatingButton shared] attachToExtensionViewController:vc];
+                });
+            });
+            method_setImplementation(mAppear, replacement);
         }
     }
 
-    Method mLayout = class_getInstanceMethod(cls, @selector(viewDidLayoutSubviews));
-    if (mLayout && method_getImplementation(mLayout) != (IMP)MVIInputVC_viewDidLayoutSubviews) {
-        if (cls == [UIInputViewController class] ||
-            class_getInstanceMethod(class_getSuperclass(cls), @selector(viewDidLayoutSubviews)) != mLayout) {
-            IMP orig = method_setImplementation(mLayout, (IMP)MVIInputVC_viewDidLayoutSubviews);
-            if (orig) gOrigViewDidLayout[clsName] = [NSValue valueWithPointer:orig];
+    // Swizzle viewDidLayoutSubviews with per-class captured IMP.
+    if (![gSwizzledLayout containsObject:clsName]) {
+        Method mLayout = class_getInstanceMethod(cls, @selector(viewDidLayoutSubviews));
+        Class superCls = class_getSuperclass(cls);
+        Method superLayout = superCls ? class_getInstanceMethod(superCls, @selector(viewDidLayoutSubviews)) : NULL;
+        if (mLayout && (cls == [UIInputViewController class] || mLayout != superLayout)) {
+            [gSwizzledLayout addObject:clsName];
+            IMP orig = method_getImplementation(mLayout);
+            IMP replacement = imp_implementationWithBlock(^(UIInputViewController *vc) {
+                if (orig) {
+                    ((void (*)(id, SEL))orig)(vc, @selector(viewDidLayoutSubviews));
+                }
+                MVIFloatingButton *btn = [MVIFloatingButton shared];
+                UIView *host = vc.view ?: vc.inputView;
+                if (host) {
+                    if (btn.superview == host) {
+                        [host bringSubviewToFront:btn];
+                    } else if (!btn.superview) {
+                        [[MVIFloatingButton shared] attachToExtensionViewController:vc];
+                    }
+                }
+            });
+            method_setImplementation(mLayout, replacement);
         }
     }
 }
 
 static void MVIInstallExtensionHooks(void) {
-    if (!gSwizzledClasses) gSwizzledClasses = [NSMutableSet set];
-    if (!gOrigViewDidAppear) gOrigViewDidAppear = [NSMutableDictionary dictionary];
-    if (!gOrigViewDidLayout) gOrigViewDidLayout = [NSMutableDictionary dictionary];
+    if (!gSwizzledAppear) gSwizzledAppear = [NSMutableSet set];
+    if (!gSwizzledLayout) gSwizzledLayout = [NSMutableSet set];
 
     Class baseCls = [UIInputViewController class];
     MVISwizzleInputVCClass(baseCls);
@@ -79,7 +78,7 @@ static void MVIInstallExtensionHooks(void) {
     if (classes) {
         for (unsigned int i = 0; i < count; i++) {
             Class c = classes[i];
-            if (class_getSuperclass(c) == baseCls || [c isSubclassOfClass:baseCls]) {
+            if (c != baseCls && MVIClassIsSubclassOf(c, baseCls)) {
                 MVISwizzleInputVCClass(c);
             }
         }
@@ -102,7 +101,6 @@ static void MVIInstallObservers(void) {
 
     if ([MVIComposerBridge isAppExtension]) {
         MVIInstallExtensionHooks();
-        // Re-scan shortly after in case LabanKey loads Swift/ObjC keyboard classes lazily.
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{
             MVIInstallExtensionHooks();
@@ -110,7 +108,6 @@ static void MVIInstallObservers(void) {
         return;
     }
 
-    // Main LabanKey container app (for testing, downloading offline pack, configuring API/settings).
     NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
     [nc addObserverForName:UIApplicationDidBecomeActiveNotification
                     object:nil

@@ -168,6 +168,7 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     self.transcriptView.textColor = UIColor.whiteColor;
     self.transcriptView.font = [UIFont systemFontOfSize:15.5 weight:UIFontWeightRegular];
     self.transcriptView.delegate = self;
+    self.transcriptView.editable = ![MVIComposerBridge isAppExtension];
     self.transcriptView.textContainerInset = UIEdgeInsetsMake(10, 10, 34, 10);
     self.transcriptView.keyboardAppearance = UIKeyboardAppearanceDark;
     [self.transcriptContainer addSubview:self.transcriptView];
