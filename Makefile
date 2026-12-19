@@ -4,12 +4,12 @@ ARCHS := arm64 arm64e
 
 include $(THEOS)/makefiles/common.mk
 
-TWEAK_NAME = MessengerVoiceVI
+TWEAK_NAME = VoiceVI
 
-MessengerVoiceVI_FILES = $(wildcard src/*.m)
-MessengerVoiceVI_FRAMEWORKS = UIKit Foundation AVFoundation Speech AudioToolbox QuartzCore
-MessengerVoiceVI_CFLAGS = -fobjc-arc -Wall -Wno-deprecated-declarations
-MessengerVoiceVI_LDFLAGS = -Wl,-dead_strip
+VoiceVI_FILES = $(wildcard src/*.m)
+VoiceVI_FRAMEWORKS = UIKit Foundation AVFoundation Speech AudioToolbox QuartzCore
+VoiceVI_CFLAGS = -fobjc-arc -Wall -Wno-deprecated-declarations
+VoiceVI_LDFLAGS = -Wl,-dead_strip
 
 include $(THEOS_MAKE_PATH)/tweak.mk
 

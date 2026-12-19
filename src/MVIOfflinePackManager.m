@@ -1,7 +1,7 @@
 #import "MVIOfflinePackManager.h"
 #import <Speech/Speech.h>
 
-static NSString *const kOfflinePackURL = @"https://raw.githubusercontent.com/duynamlaocai/MessengerVoiceVI/main/data/offline_pack_vi_en.json";
+static NSString *const kOfflinePackURL = @"https://raw.githubusercontent.com/duynamlaocai/VoiceVI/main/data/offline_pack_vi_en.json";
 
 @interface MVIOfflinePackManager () <NSURLSessionDownloadDelegate>
 @property (nonatomic, strong) NSDictionary *packData;

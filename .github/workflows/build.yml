@@ -1,9 +1,12 @@
-name: Build MessengerVoiceVI (Sileo Rootless DEB + TrollFools DYLIB)
+name: Build VoiceVI (Sileo Rootless DEB + TrollFools DYLIB + Sileo Repo)
 
 on:
   push:
     branches: [ main, master ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -21,18 +24,66 @@ jobs:
           cp -R /tmp/sdks-master/iPhoneOS*.sdk "$HOME/theos/sdks/"
 
       - name: Build Rootless DEB & TrollFools DYLIB
-        env:
-          THEOS: ${{ github.env.HOME }}/theos
         run: |
           export THEOS="$HOME/theos"
-          chmod +x layout/DEBIAN/postinst scripts/patch_info_plist.sh || true
+          chmod +x scripts/patch_info_plist.sh || true
           make clean package FINALPACKAGE=1
           make trollfools
 
       - name: Upload Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: MessengerVoiceVI-builds
+          name: VoiceVI-builds
           path: |
             packages/*.deb
             packages/*_TrollFools.dylib
+
+  publish-repo:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download DEB
+        uses: actions/download-artifact@v4
+        with:
+          name: VoiceVI-builds
+          path: repo/debs
+
+      - name: Generate APT Repo Metadata
+        run: |
+          sudo apt-get update && sudo apt-get install -y dpkg-dev bzip2
+          rm -f repo/debs/*_TrollFools.dylib
+          cd repo
+          dpkg-scanpackages -m debs /dev/null > Packages
+          gzip -c Packages > Packages.gz
+          bzip2 -c Packages > Packages.bz2
+          cat <<'EOF' > Release
+          Origin: Neon Bench
+          Label: VoiceVI
+          Suite: stable
+          Version: 1.0
+          Codename: ios
+          Architectures: iphoneos-arm64
+          Components: main
+          Description: LabanKey Voice VI/EN Rootless Repo
+          EOF
+          cat <<'EOF' > index.html
+          <!doctype html>
+          <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+          <title>VoiceVI Sileo Repo</title>
+          <style>body{font-family:-apple-system,sans-serif;background:#111;color:#eee;text-align:center;padding:40px 20px;}
+          a.btn{display:inline-block;margin-top:20px;padding:14px 24px;background:#0a7cff;color:#fff;text-decoration:none;border-radius:12px;font-weight:600;}</style>
+          </head><body>
+          <h2>VoiceVI (LabanKey Voice VI/EN)</h2>
+          <p>Rootless Sileo Repo (iOS 15-16+)</p>
+          <a class="btn" href="sileo://source/https://duynamlaocai.github.io/VoiceVI/">Thêm vào Sileo</a>
+          </body></html>
+          EOF
+
+      - name: Deploy to gh-pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./repo
