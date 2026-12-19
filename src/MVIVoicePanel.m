@@ -126,22 +126,17 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     [self.sheetView addSubview:self.settingsButton];
 
     self.closeButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    self.closeButton.tintColor = [UIColor colorWithWhite:0.82 alpha:1.0];
-    if (@available(iOS 13.0, *)) {
-        [self.closeButton setImage:[UIImage systemImageNamed:@"xmark"] forState:UIControlStateNormal];
-    } else {
-        [self.closeButton setTitle:@"X" forState:UIControlStateNormal];
-    }
-    [self.closeButton addTarget:self action:@selector(dismissPanel) forControlEvents:UIControlEventTouchUpInside];
+    self.closeButton.hidden = YES;
     [self.sheetView addSubview:self.closeButton];
 
-    // Status header
+    // Status header (hidden when idle; shown only during active recording/transcribing)
     self.statusLabel = [[UILabel alloc] init];
-    self.statusLabel.text = @"Bấm hoặc bấm giữ để ghi âm";
+    self.statusLabel.text = @"";
     self.statusLabel.textColor = [UIColor colorWithWhite:0.95 alpha:1.0];
-    self.statusLabel.font = [UIFont systemFontOfSize:17.0 weight:UIFontWeightMedium];
+    self.statusLabel.font = [UIFont systemFontOfSize:16.0 weight:UIFontWeightMedium];
     self.statusLabel.textAlignment = NSTextAlignmentCenter;
-    self.statusLabel.numberOfLines = 2;
+    self.statusLabel.numberOfLines = 1;
+    self.statusLabel.hidden = YES;
     [self.sheetView addSubview:self.statusLabel];
 
     self.timerLabel = [[UILabel alloc] init];
@@ -176,15 +171,15 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     [self.transcriptScrollView addSubview:self.transcriptLabel];
 
     self.placeholderLabel = [[UILabel alloc] init];
-    self.placeholderLabel.text = @"Nói tiếng Việt hoặc Anh. Hô \"phẩy\", \"chấm\", \"chấm hỏi\" hoặc ngắt nghỉ để tự thêm dấu , . ?";
-    self.placeholderLabel.textColor = [UIColor colorWithWhite:0.52 alpha:1.0];
-    self.placeholderLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightRegular];
-    self.placeholderLabel.numberOfLines = 2;
+    self.placeholderLabel.text = @"";
+    self.placeholderLabel.hidden = YES;
     [self.transcriptContainer addSubview:self.placeholderLabel];
 
     self.clearButton = [self makeMiniActionButton:@"Xóa" color:[UIColor colorWithWhite:0.70 alpha:1.0] action:@selector(didTapClear)];
     self.btnCopy = [self makeMiniActionButton:@"Sao chép" color:[UIColor colorWithWhite:0.86 alpha:1.0] action:@selector(didTapCopy)];
+    self.btnCopy.hidden = YES;
     self.insertButton = [self makeMiniActionButton:@"Chèn vào chat" color:MVIColorHex(0x3B9EFF, 1.0) action:@selector(didTapInsert)];
+    self.insertButton.hidden = YES;
     [self.transcriptContainer addSubview:self.clearButton];
     [self.transcriptContainer addSubview:self.btnCopy];
     [self.transcriptContainer addSubview:self.insertButton];
@@ -356,27 +351,25 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 
     // Top row
     CGFloat topY = 24.0;
-    self.langVIButton.frame = CGRectMake(16, topY, 44, 28);
-    self.langENButton.frame = CGRectMake(66, topY, 44, 28);
-    self.smartPunctButton.frame = CGRectMake(118, topY, 96, 28);
-    self.closeButton.frame = CGRectMake(w - 46, topY - 2, 32, 32);
-    self.settingsButton.frame = CGRectMake(w - 84, topY - 2, 32, 32);
+    self.langVIButton.frame = CGRectMake(16, topY, 54, 28);
+    self.langENButton.frame = CGRectMake(76, topY, 54, 28);
+    self.smartPunctButton.frame = CGRectMake(136, topY, 96, 28);
+    self.settingsButton.frame = CGRectMake(w - 46, topY - 2, 32, 32);
 
-    // Status + Timer
-    self.statusLabel.hidden = NO;
-    self.statusLabel.frame = CGRectMake(20, 64, w - 40, 24);
-    self.timerLabel.frame = CGRectMake(20, 88, w - 40, 18);
+    // Status + Timer (visible only when active/listening/error)
+    BOOL hasStatus = !self.statusLabel.hidden && self.statusLabel.text.length > 0;
+    self.statusLabel.frame = CGRectMake(20, 60, w - 40, hasStatus ? 22 : 0);
+    self.timerLabel.frame = CGRectMake(20, 82, w - 40, hasStatus ? 16 : 0);
 
     self.habitScrollView.hidden = YES;
     self.habitScrollView.frame = CGRectZero;
 
     // Transcript box / audio row
-    CGFloat boxY = 112.0;
-    CGFloat boxH = 104.0;
+    CGFloat boxY = hasStatus ? 104.0 : 68.0;
+    CGFloat boxH = 216.0 - boxY;
     self.transcriptContainer.frame = CGRectMake(16, boxY, w - 32, boxH);
     self.transcriptScrollView.frame = CGRectMake(0, 0, self.transcriptContainer.bounds.size.width, MAX(20.0, boxH - 32.0));
     [self layoutTranscriptLabel];
-    self.placeholderLabel.frame = CGRectMake(14, 12, self.transcriptContainer.bounds.size.width - 28, 38);
 
     CGFloat btnY = boxH - 30.0;
     self.clearButton.frame = CGRectMake(12, btnY, 46, 24);
@@ -593,10 +586,12 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     BOOL isVI = (cfg.language == MVILanguageVI);
     BOOL isText = (cfg.mode == MVIModeText);
 
+    [self.langVIButton setTitle:@"VN VI" forState:UIControlStateNormal];
     self.langVIButton.backgroundColor = isVI ? MVIColorHex(0x0A7CFF, 1.0) : MVIColorHex(0x27272B, 1.0);
     [self.langVIButton setTitleColor:(isVI ? UIColor.whiteColor : [UIColor colorWithWhite:0.78 alpha:1.0]) forState:UIControlStateNormal];
 
-    self.langENButton.backgroundColor = !isVI ? MVIColorHex(0x0A7CFF, 1.0) : MVIColorHex(0x27272B, 1.0);
+    [self.langENButton setTitle:@"US EN" forState:UIControlStateNormal];
+    self.langENButton.backgroundColor = !isVI ? MVIColorHex(0x7C3AED, 1.0) : MVIColorHex(0x27272B, 1.0);
     [self.langENButton setTitleColor:(!isVI ? UIColor.whiteColor : [UIColor colorWithWhite:0.78 alpha:1.0]) forState:UIControlStateNormal];
 
     self.smartPunctButton.backgroundColor = cfg.smartPausePunctuation ? MVIColorHex(0x1E4D36, 1.0) : MVIColorHex(0x27272B, 1.0);
@@ -617,10 +612,7 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     [self.audioModeButton setTitleColor:(!isText ? UIColor.whiteColor : [UIColor colorWithWhite:0.78 alpha:1.0]) forState:UIControlStateNormal];
     [self.textModeButton setTitleColor:(isText ? UIColor.whiteColor : [UIColor colorWithWhite:0.78 alpha:1.0]) forState:UIControlStateNormal];
 
-    self.placeholderLabel.text = isVI
-        ? @"Nói tiếng Việt. Hô \"phẩy\", \"chấm\", \"chấm hỏi\" hoặc ngắt nghỉ để tự ra dấu , . ?"
-        : @"Speak English. Say \"comma\", \"period\", \"question mark\" or pause for auto , . ?";
-    self.placeholderLabel.hidden = (self.transcriptLabel.text.length > 0);
+    self.placeholderLabel.hidden = YES;
 
     CGRect targetFrame = isText ? self.textModeButton.frame : self.audioModeButton.frame;
     if (animated) {
@@ -952,8 +944,10 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 #pragma mark - MVISpeechEngineDelegate
 
 - (void)speechEngine:(id)engine didChangeState:(MVIState)state statusText:(NSString *)statusText {
-    self.statusLabel.text = statusText;
-    self.statusLabel.hidden = NO;
+    BOOL isIdle = (state == MVIStateIdle);
+    BOOL showStatus = !isIdle && statusText.length > 0 && ![statusText isEqualToString:@"Bấm hoặc bấm giữ để ghi âm"];
+    self.statusLabel.text = showStatus ? statusText : @"";
+    self.statusLabel.hidden = !showStatus;
     BOOL active = (state == MVIStateListening || state == MVIStateRecordingAudio);
 
     [UIView animateWithDuration:0.18 animations:^{
@@ -965,10 +959,11 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
         }
     }];
 
-    if (state == MVIStateIdle) {
+    if (isIdle) {
         self.timerLabel.text = @"";
         [self refreshControlsFromConfigAnimated:NO];
     }
+    [self setNeedsLayout];
 }
 
 - (void)speechEngine:(id)engine didUpdateTranscript:(NSString *)text isFinal:(BOOL)isFinal {

@@ -7,6 +7,7 @@ static BOOL gInstalled = NO;
 
 static void MVIPositionButtonAboveKeyboard(UIWindow *win, CGRect kbEndFrame) {
     MVIFloatingButton *btn = [MVIFloatingButton shared];
+    btn.keyboardVisible = YES;
     [btn attachToWindowIfNeeded:win];
     btn.hidden = NO;
 
@@ -40,9 +41,20 @@ static void MVIInstallKeyboardObservers(void) {
                     object:nil
                      queue:[NSOperationQueue mainQueue]
                 usingBlock:^(NSNotification *note) {
-        // Keep button hidden when keyboard is closed (unless voice panel is open).
         MVIFloatingButton *btn = [MVIFloatingButton shared];
-        if (!btn.isHidden && btn.superview) {
+        btn.keyboardVisible = NO;
+        if (btn.superview) {
+            btn.hidden = YES;
+        }
+    }];
+
+    [nc addObserverForName:UIKeyboardDidHideNotification
+                    object:nil
+                     queue:[NSOperationQueue mainQueue]
+                usingBlock:^(NSNotification *note) {
+        MVIFloatingButton *btn = [MVIFloatingButton shared];
+        btn.keyboardVisible = NO;
+        if (btn.superview) {
             btn.hidden = YES;
         }
     }];

@@ -30,6 +30,7 @@ static const CGFloat kButtonSize = 48.0;
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
     if (self) {
+        self.hidden = YES;
         _haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
         self.backgroundColor = [UIColor colorWithRed:0.09 green:0.09 blue:0.11 alpha:0.92];
         self.layer.cornerRadius = kButtonSize * 0.5;
@@ -167,7 +168,7 @@ static const CGFloat kButtonSize = 48.0;
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) return;
         self.activePanel = nil;
-        self.hidden = NO;
+        self.hidden = !self.keyboardVisible;
         [self refreshBadge];
     };
     self.activePanel = panel;

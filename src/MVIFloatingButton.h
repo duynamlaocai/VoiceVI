@@ -4,6 +4,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface MVIFloatingButton : UIView
 
+@property (nonatomic, assign) BOOL keyboardVisible;
+
 + (instancetype)shared;
 - (void)attachToWindowIfNeeded:(UIWindow *)window;
 - (void)attachToExtensionViewController:(UIInputViewController *)inputVC;
