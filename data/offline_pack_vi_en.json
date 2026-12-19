@@ -1,0 +1,29 @@
+{
+  "version": "1.1",
+  "vi_replacements": {
+    "ô kê": "ok",
+    "o kê": "ok",
+    "ko": "không",
+    "k": "không",
+    "đc": "được",
+    "dc": "được",
+    "mik": "mình",
+    "mng": "mọi người",
+    "ntn": "như thế nào",
+    "bn": "bao nhiêu",
+    "ib": "inbox",
+    "rep": "trả lời",
+    "alô": "alo",
+    "a lô": "alo",
+    "cảm ưn": "cảm ơn",
+    "zalo": "Zalo",
+    "messenger": "Messenger",
+    "labankey": "LabanKey",
+    "iphone": "iPhone"
+  },
+  "en_replacements": {
+    "gonna": "going to",
+    "wanna": "want to",
+    "iphone": "iPhone"
+  }
+}

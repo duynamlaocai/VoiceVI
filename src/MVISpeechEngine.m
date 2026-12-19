@@ -1,5 +1,7 @@
 #import "MVISpeechEngine.h"
 #import "MVIPunctuator.h"
+#import "MVIOfflinePackManager.h"
+#import "MVIHabitMemory.h"
 #import <AVFoundation/AVFoundation.h>
 #import <Speech/Speech.h>
 
@@ -196,7 +198,13 @@
     }
 
     NSError *sessionErr = nil;
-    [self configureAudioSessionForRecord:&sessionErr];
+    @try {
+        [self configureAudioSessionForRecord:&sessionErr];
+    } @catch (NSException *ex) {
+        [self emitError:[NSString stringWithFormat:@"Không mở được AudioSession: %@", ex.reason ?: @"Extension bị giới hạn"]
+         needsPlistHelp:NO];
+        return;
+    }
     if (sessionErr) {
         [self emitError:[NSString stringWithFormat:@"Lỗi AudioSession: %@", sessionErr.localizedDescription]
          needsPlistHelp:NO];
@@ -207,7 +215,7 @@
     AVAudioInputNode *inputNode = self.audioEngine.inputNode;
     AVAudioFormat *recordingFormat = [inputNode outputFormatForBus:0];
     if (!recordingFormat || recordingFormat.sampleRate <= 0 || recordingFormat.channelCount == 0) {
-        [self emitError:@"Không lấy được định dạng micro. Thử đóng/mở lại Messenger." needsPlistHelp:NO];
+        [self emitError:@"Không lấy được định dạng micro. Hãy bật Cho phép truy cập đầy đủ hoặc mở lại app." needsPlistHelp:NO];
         [self deactivateAudioSession];
         return;
     }
@@ -234,7 +242,7 @@
         [inputNode removeTapOnBus:0];
         [inputNode installTapOnBus:0
                         bufferSize:1024
-                            format:recordingFormat
+                            format:nil
                              block:^(AVAudioPCMBuffer *buffer, AVAudioTime *when) {
             __strong typeof(weakSelf) self = weakSelf;
             if (!self) return;
@@ -291,12 +299,15 @@
                                                           smartPause:smartPause
                                                       commaThreshold:commaTh
                                                      periodThreshold:periodTh];
+            formatted = [[MVIOfflinePackManager shared] applyOfflineDictionaryToText:formatted language:activeLang];
+            formatted = [[MVIHabitMemory shared] applyHabitCasingToText:formatted];
             self.latestFormattedText = formatted;
             dispatch_async(dispatch_get_main_queue(), ^{
                 [self.delegate speechEngine:self didUpdateTranscript:formatted isFinal:isFinal];
             });
             if (isFinal) {
                 self.finalizedOnce = YES;
+                [[MVIHabitMemory shared] learnFromText:formatted];
                 [self cleanupAppleSpeech];
                 [self updateState:MVIStateIdle status:@"Bấm hoặc bấm giữ để ghi âm"];
                 return;

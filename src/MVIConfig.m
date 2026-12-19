@@ -28,6 +28,8 @@ static NSString *const kPrefPrefix = @"com.neon.messengervoicevi.";
             [kPrefPrefix stringByAppendingString:@"autoInsert"]: @YES,
             [kPrefPrefix stringByAppendingString:@"autoCopy"]: @YES,
             [kPrefPrefix stringByAppendingString:@"onDevice"]: @NO,
+            [kPrefPrefix stringByAppendingString:@"habitMemory"]: @YES,
+            [kPrefPrefix stringByAppendingString:@"autoHideKb"]: @YES,
             [kPrefPrefix stringByAppendingString:@"commaPause"]: @(0.45),
             [kPrefPrefix stringByAppendingString:@"periodPause"]: @(0.95),
             [kPrefPrefix stringByAppendingString:@"hasPos"]: @NO,
@@ -85,6 +87,22 @@ static NSString *const kPrefPrefix = @"com.neon.messengervoicevi.";
 
 - (void)setPreferOnDevice:(BOOL)preferOnDevice {
     [[self store] setBool:preferOnDevice forKey:[kPrefPrefix stringByAppendingString:@"onDevice"]];
+}
+
+- (BOOL)habitMemoryEnabled {
+    return [[self store] boolForKey:[kPrefPrefix stringByAppendingString:@"habitMemory"]];
+}
+
+- (void)setHabitMemoryEnabled:(BOOL)habitMemoryEnabled {
+    [[self store] setBool:habitMemoryEnabled forKey:[kPrefPrefix stringByAppendingString:@"habitMemory"]];
+}
+
+- (BOOL)autoHideKeyboard {
+    return [[self store] boolForKey:[kPrefPrefix stringByAppendingString:@"autoHideKb"]];
+}
+
+- (void)setAutoHideKeyboard:(BOOL)autoHideKeyboard {
+    [[self store] setBool:autoHideKeyboard forKey:[kPrefPrefix stringByAppendingString:@"autoHideKb"]];
 }
 
 - (double)commaPauseThreshold {
@@ -168,7 +186,7 @@ static NSString *const kPrefPrefix = @"com.neon.messengervoicevi.";
     NSUserDefaults *d = [self store];
     NSArray<NSString *> *keys = @[
         @"language", @"mode", @"smartPause", @"autoInsert", @"autoCopy",
-        @"onDevice", @"commaPause", @"periodPause", @"hasPos", @"floatX", @"floatY",
+        @"onDevice", @"habitMemory", @"autoHideKb", @"commaPause", @"periodPause", @"hasPos", @"floatX", @"floatY",
         @"sttEndpoint", @"sttModel", @"sttApiKey"
     ];
     for (NSString *k in keys) {

@@ -3,6 +3,8 @@
 #import "MVIComposerBridge.h"
 #import "MVIIconView.h"
 #import "MVISpeechEngine.h"
+#import "MVIOfflinePackManager.h"
+#import "MVIHabitMemory.h"
 
 @interface MVIVoicePanel () <MVISpeechEngineDelegate, UITextViewDelegate>
 
@@ -20,6 +22,8 @@
 
 @property (nonatomic, strong) UILabel *statusLabel;
 @property (nonatomic, strong) UILabel *timerLabel;
+@property (nonatomic, strong) UIScrollView *habitScrollView;
+@property (nonatomic, strong) NSMutableArray<UIView *> *hiddenExtensionSiblings;
 
 @property (nonatomic, strong) UIView *transcriptContainer;
 @property (nonatomic, strong) UITextView *transcriptView;
@@ -154,6 +158,11 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     self.transcriptContainer.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.08].CGColor;
     [self.sheetView addSubview:self.transcriptContainer];
 
+    self.habitScrollView = [[UIScrollView alloc] init];
+    self.habitScrollView.showsHorizontalScrollIndicator = NO;
+    self.habitScrollView.alwaysBounceHorizontal = YES;
+    [self.sheetView addSubview:self.habitScrollView];
+
     self.transcriptView = [[UITextView alloc] init];
     self.transcriptView.backgroundColor = UIColor.clearColor;
     self.transcriptView.textColor = UIColor.whiteColor;
@@ -262,8 +271,12 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
         safeBottom = MAX(self.safeAreaInsets.bottom, 16.0);
     }
 
-    CGFloat sheetH = 404.0 + safeBottom;
-    if (sheetH > h * 0.85) sheetH = h * 0.85;
+    CGFloat sheetH = 420.0 + safeBottom;
+    if ([MVIComposerBridge isAppExtension]) {
+        sheetH = h;
+    } else if (sheetH > h * 0.85) {
+        sheetH = h * 0.85;
+    }
     if (!self.isAnimatingOut) {
         self.sheetView.frame = CGRectMake(0, h - sheetH, w, sheetH);
     }
@@ -272,7 +285,7 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     self.handleView.frame = CGRectMake((w - 38) * 0.5, 9, 38, 5);
 
     // Top row
-    CGFloat topY = 24.0;
+    CGFloat topY = 22.0;
     self.langVIButton.frame = CGRectMake(16, topY, 44, 28);
     self.langENButton.frame = CGRectMake(66, topY, 44, 28);
     self.smartPunctButton.frame = CGRectMake(118, topY, 96, 28);
@@ -280,12 +293,17 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     self.settingsButton.frame = CGRectMake(w - 84, topY - 2, 32, 32);
 
     // Status + Timer
-    self.statusLabel.frame = CGRectMake(20, 64, w - 40, 24);
-    self.timerLabel.frame = CGRectMake(20, 88, w - 40, 18);
+    self.statusLabel.frame = CGRectMake(20, 56, w - 40, 22);
+    self.timerLabel.frame = CGRectMake(20, 78, w - 40, 16);
+
+    // Habit suggestion chips
+    BOOL showHabits = [MVIConfig shared].habitMemoryEnabled && ([MVIConfig shared].mode == MVIModeText);
+    self.habitScrollView.hidden = !showHabits;
+    self.habitScrollView.frame = CGRectMake(16, 98, w - 32, showHabits ? 28 : 0);
 
     // Transcript box / audio row
-    CGFloat boxY = 112.0;
-    CGFloat boxH = 104.0;
+    CGFloat boxY = showHabits ? 132.0 : 106.0;
+    CGFloat boxH = 98.0;
     self.transcriptContainer.frame = CGRectMake(16, boxY, w - 32, boxH);
     self.transcriptView.frame = self.transcriptContainer.bounds;
     self.placeholderLabel.frame = CGRectMake(14, 12, self.transcriptContainer.bounds.size.width - 28, 38);
@@ -303,9 +321,9 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     self.shareAudioButton.layer.cornerRadius = 19.0;
 
     // Big blue mic button
-    CGFloat micSize = 86.0;
+    CGFloat micSize = 82.0;
     CGFloat micCenterX = w * 0.5;
-    CGFloat micCenterY = 278.0;
+    CGFloat micCenterY = boxY + boxH + 62.0;
     self.micButton.frame = CGRectMake(micCenterX - micSize * 0.5, micCenterY - micSize * 0.5, micSize, micSize);
     self.micButton.layer.cornerRadius = micSize * 0.5;
 
@@ -333,13 +351,64 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     self.segmentThumb.frame = isText ? self.textModeButton.frame : self.audioModeButton.frame;
 }
 
+- (void)reloadHabitChips {
+    for (UIView *sub in self.habitScrollView.subviews) {
+        [sub removeFromSuperview];
+    }
+    if (![MVIConfig shared].habitMemoryEnabled) {
+        self.habitScrollView.contentSize = CGSizeZero;
+        return;
+    }
+
+    NSArray<NSString *> *phrases = [[MVIHabitMemory shared] topSuggestedPhrases:8];
+    CGFloat x = 0.0;
+    for (NSString *phrase in phrases) {
+        UIButton *chip = [UIButton buttonWithType:UIButtonTypeSystem];
+        [chip setTitle:phrase forState:UIControlStateNormal];
+        [chip setTitleColor:[UIColor colorWithWhite:0.90 alpha:1.0] forState:UIControlStateNormal];
+        chip.titleLabel.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightMedium];
+        chip.backgroundColor = MVIColorHex(0x27272B, 1.0);
+        chip.layer.cornerRadius = 12.0;
+        chip.layer.borderWidth = 0.5;
+        chip.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.10].CGColor;
+        chip.contentEdgeInsets = UIEdgeInsetsMake(4, 10, 4, 10);
+        CGSize fit = [chip sizeThatFits:CGSizeMake(220, 26)];
+        CGFloat w = MIN(MAX(fit.width, 48.0), 210.0);
+        chip.frame = CGRectMake(x, 1, w, 26);
+        [chip addTarget:self action:@selector(didTapHabitChip:) forControlEvents:UIControlEventTouchUpInside];
+        [self.habitScrollView addSubview:chip];
+        x += w + 6.0;
+    }
+    self.habitScrollView.contentSize = CGSizeMake(MAX(x, 0.0), 28.0);
+}
+
+- (void)didTapHabitChip:(UIButton *)sender {
+    NSString *phrase = sender.currentTitle;
+    if (phrase.length == 0) return;
+    [self.haptic impactOccurred];
+    NSString *cur = self.transcriptView.text ?: @"";
+    if (cur.length > 0 && ![[NSCharacterSet whitespaceAndNewlineCharacterSet]
+                           characterIsMember:[cur characterAtIndex:cur.length - 1]]) {
+        cur = [cur stringByAppendingString:@" "];
+    }
+    self.transcriptView.text = [cur stringByAppendingString:phrase];
+    self.placeholderLabel.hidden = (self.transcriptView.text.length > 0);
+}
+
 #pragma mark - Present / Dismiss
 
 - (void)presentInWindow:(UIWindow *)window {
     self.isAnimatingOut = NO;
+    // Save active composer BEFORE hiding keyboard so insertText knows where to type.
+    [MVIComposerBridge rememberCurrentInputExcluding:self];
+    if ([MVIConfig shared].autoHideKeyboard) {
+        [MVIComposerBridge dismissKeyboardInWindow:window];
+    }
+
     self.frame = window.bounds;
     self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [window addSubview:self];
+    [self reloadHabitChips];
     [self layoutIfNeeded];
 
     CGFloat h = self.sheetView.bounds.size.height;
@@ -357,6 +426,33 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     } completion:nil];
 }
 
+- (void)presentInExtensionView:(UIView *)containerView {
+    if (!containerView) return;
+    self.isAnimatingOut = NO;
+    [MVIComposerBridge setExtensionHostView:containerView];
+
+    self.hiddenExtensionSiblings = [NSMutableArray array];
+    for (UIView *sub in containerView.subviews) {
+        if (sub != self && !sub.hidden) {
+            [self.hiddenExtensionSiblings addObject:sub];
+            sub.hidden = YES;
+        }
+    }
+
+    self.frame = containerView.bounds;
+    self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.backdropView.backgroundColor = UIColor.clearColor;
+    [containerView addSubview:self];
+    [self reloadHabitChips];
+    [self layoutIfNeeded];
+
+    CGFloat h = self.sheetView.bounds.size.height;
+    self.sheetView.transform = CGAffineTransformMakeTranslation(0, h);
+    [UIView animateWithDuration:0.24 animations:^{
+        self.sheetView.transform = CGAffineTransformIdentity;
+    }];
+}
+
 - (void)dismissPanel {
     if (self.isAnimatingOut) return;
     self.isAnimatingOut = YES;
@@ -364,6 +460,11 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     if (self.engine.state != MVIStateIdle) {
         [self.engine cancel];
     }
+
+    for (UIView *sub in self.hiddenExtensionSiblings) {
+        sub.hidden = NO;
+    }
+    [self.hiddenExtensionSiblings removeAllObjects];
 
     CGFloat h = self.sheetView.bounds.size.height;
     [UIView animateWithDuration:0.22
@@ -373,6 +474,7 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
         self.sheetView.transform = CGAffineTransformMakeTranslation(0, h + 20);
         self.backdropView.alpha = 0.0;
     } completion:^(BOOL finished) {
+        [MVIComposerBridge clearRememberedInput];
         [self removeFromSuperview];
         if (self.onDismiss) self.onDismiss();
     }];
@@ -518,10 +620,12 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     [self.haptic impactOccurred];
 
     if (inserted) {
-        [MVIComposerBridge showToast:@"Đã chèn vào khung chat"];
+        [[MVIHabitMemory shared] learnFromText:text];
+        [MVIComposerBridge showToast:@"Đã chèn vào khung nhập"];
         [self dismissPanel];
     } else if (cfg.autoCopyFallback) {
-        [MVIComposerBridge showToast:@"Không thấy ô nhập chat — đã sao chép"];
+        [[MVIHabitMemory shared] learnFromText:text];
+        [MVIComposerBridge showToast:@"Không thấy ô nhập — đã sao chép"];
     } else {
         [MVIComposerBridge showToast:@"Chưa mở ô nhập tin nhắn"];
     }
@@ -604,16 +708,59 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 
 - (void)didTapSettings {
     UIViewController *topVC = [MVIComposerBridge topViewController];
-    if (!topVC) return;
+    if (!topVC) {
+        // Inside Keyboard Extension (.appex), cycle quick offline/habit mode via toast.
+        MVIOfflinePackManager *pack = [MVIOfflinePackManager shared];
+        if (!pack.isPackInstalled) {
+            [pack downloadOfflinePackWithProgress:nil completion:^(BOOL success, NSString *message) {
+                [MVIComposerBridge showToast:message];
+            }];
+        } else {
+            MVIConfig *cfg = [MVIConfig shared];
+            cfg.preferOnDevice = !cfg.preferOnDevice;
+            [MVIComposerBridge showToast:(cfg.preferOnDevice ? @"Chế độ Offline: BẬT" : @"Chế độ Offline: TẮT")];
+        }
+        return;
+    }
 
     MVIConfig *cfg = [MVIConfig shared];
+    MVIOfflinePackManager *pack = [MVIOfflinePackManager shared];
+    BOOL appleOffVI = [pack isAppleOnDeviceSupportedForLanguage:MVILanguageVI];
+    NSString *packStatus = pack.isPackInstalled
+        ? [NSString stringWithFormat:@"Đã tải (%lu mục)", (unsigned long)pack.entryCount]
+        : @"Chưa tải";
+
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Cài đặt giọng nói"
-                                                                   message:[NSString stringWithFormat:@"Apple Speech Info.plist: %@\nTự chèn sau khi dừng: %@\nNgắt dấu phẩy: %.2fs · dấu chấm: %.2fs",
-                                                                            [MVISpeechEngine hasSpeechRecognitionUsageDescription] ? @"OK" : @"Thiếu khóa",
+                                                                   message:[NSString stringWithFormat:@"Gói từ điển Offline: %@\nApple On-Device (VI): %@\nThói quen đã học: %lu câu\nTự chèn: %@ · Ẩn phím: %@",
+                                                                            packStatus,
+                                                                            appleOffVI ? @"Sẵn sàng" : @"Chưa có",
+                                                                            (unsigned long)[[MVIHabitMemory shared] learnedPhraseCount],
                                                                             cfg.autoInsertOnStop ? @"BẬT" : @"TẮT",
-                                                                            cfg.commaPauseThreshold,
-                                                                            cfg.periodPauseThreshold]
+                                                                            cfg.autoHideKeyboard ? @"BẬT" : @"TẮT"]
                                                             preferredStyle:UIAlertControllerStyleActionSheet];
+
+    [sheet addAction:[UIAlertAction actionWithTitle:(pack.isPackInstalled ? @"Cập nhật gói Offline (VI/EN)" : @"Tải gói Offline (VI/EN)")
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *a) {
+        [MVIComposerBridge showToast:@"Đang tải gói Offline..."];
+        [pack downloadOfflinePackWithProgress:nil completion:^(BOOL success, NSString *message) {
+            [MVIComposerBridge showToast:message];
+        }];
+    }]];
+
+    [sheet addAction:[UIAlertAction actionWithTitle:(cfg.autoHideKeyboard ? @"Tắt tự ẩn bàn phím khi ghi âm" : @"Bật tự ẩn bàn phím khi ghi âm")
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *a) {
+        cfg.autoHideKeyboard = !cfg.autoHideKeyboard;
+    }]];
+
+    [sheet addAction:[UIAlertAction actionWithTitle:(cfg.habitMemoryEnabled ? @"Tắt gợi nhớ thói quen câu từ" : @"Bật gợi nhớ thói quen câu từ")
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *a) {
+        cfg.habitMemoryEnabled = !cfg.habitMemoryEnabled;
+        [self reloadHabitChips];
+        [self setNeedsLayout];
+    }]];
 
     [sheet addAction:[UIAlertAction actionWithTitle:(cfg.autoInsertOnStop ? @"Tắt tự động chèn khi dừng" : @"Bật tự động chèn khi dừng")
                                               style:UIAlertActionStyleDefault
@@ -621,7 +768,7 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
         cfg.autoInsertOnStop = !cfg.autoInsertOnStop;
     }]];
 
-    [sheet addAction:[UIAlertAction actionWithTitle:(cfg.preferOnDevice ? @"Chuyển sang nhận diện Cloud (chính xác hơn)" : @"Ưu tiên Offline (nếu máy đã tải gói VI)")
+    [sheet addAction:[UIAlertAction actionWithTitle:(cfg.preferOnDevice ? @"Tắt ưu tiên Apple Offline" : @"Bật ưu tiên Apple Offline 100%")
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *a) {
         cfg.preferOnDevice = !cfg.preferOnDevice;
@@ -631,6 +778,14 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *a) {
         [self presentWhisperConfigAlert];
+    }]];
+
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Xóa lịch sử thói quen đã học"
+                                              style:UIAlertActionStyleDestructive
+                                            handler:^(UIAlertAction *a) {
+        [[MVIHabitMemory shared] clearAllHabits];
+        [self reloadHabitChips];
+        [MVIComposerBridge showToast:@"Đã xóa dữ liệu thói quen"];
     }]];
 
     [sheet addAction:[UIAlertAction actionWithTitle:@"Hướng dẫn dấu câu giọng nói"

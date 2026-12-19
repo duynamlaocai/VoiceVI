@@ -1,7 +1,7 @@
 {
 	Filter = {
 		Bundles = (
-			"com.facebook.Messenger",
+			"com.apple.UIKit",
 		);
 	};
 }

@@ -7,6 +7,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) void (^onDismiss)(void);
 
 - (void)presentInWindow:(UIWindow *)window;
+- (void)presentInExtensionView:(UIView *)containerView;
 - (void)dismissPanel;
 
 @end

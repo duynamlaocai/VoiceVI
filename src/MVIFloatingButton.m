@@ -11,6 +11,7 @@ static const CGFloat kButtonSize = 48.0;
 @property (nonatomic, strong) UILabel *langBadge;
 @property (nonatomic, strong) MVIVoicePanel *activePanel;
 @property (nonatomic, weak) UIWindow *hostWindow;
+@property (nonatomic, weak) UIInputViewController *extensionVC;
 @property (nonatomic, assign) CGPoint dragStartCenter;
 @property (nonatomic, strong) UIImpactFeedbackGenerator *haptic;
 @end
@@ -74,7 +75,7 @@ static const CGFloat kButtonSize = 48.0;
 }
 
 - (void)attachToWindowIfNeeded:(UIWindow *)window {
-    if (!window) return;
+    if (![MVIComposerBridge isSafeHostWindow:window]) return;
     if (self.superview != window) {
         [self removeFromSuperview];
         [window addSubview:self];
@@ -82,6 +83,24 @@ static const CGFloat kButtonSize = 48.0;
         [self restoreOrPlaceDefaultPositionInWindow:window];
     } else {
         [window bringSubviewToFront:self];
+    }
+    [self refreshBadge];
+}
+
+- (void)attachToExtensionViewController:(UIInputViewController *)inputVC {
+    if (!inputVC || !inputVC.inputView) return;
+    self.extensionVC = inputVC;
+    [MVIComposerBridge setActiveDocumentProxy:inputVC.textDocumentProxy];
+    [MVIComposerBridge setExtensionHostView:inputVC.inputView];
+
+    UIView *container = inputVC.inputView;
+    if (self.superview != container) {
+        [self removeFromSuperview];
+        [container addSubview:self];
+        CGFloat w = container.bounds.size.width > 0 ? container.bounds.size.width : 390.0;
+        self.center = CGPointMake(w - kButtonSize * 0.5 - 8.0, kButtonSize * 0.5 + 4.0);
+    } else {
+        [container bringSubviewToFront:self];
     }
     [self refreshBadge];
 }
@@ -107,8 +126,33 @@ static const CGFloat kButtonSize = 48.0;
 }
 
 - (void)handleTap {
+    if ([MVIComposerBridge isAppExtension]) {
+        UIInputViewController *vc = self.extensionVC;
+        UIView *container = vc.inputView ?: self.superview;
+        if (!container) return;
+        [MVIComposerBridge setActiveDocumentProxy:vc.textDocumentProxy];
+        [self.haptic impactOccurred];
+        if (self.activePanel && self.activePanel.superview) {
+            [self.activePanel dismissPanel];
+            return;
+        }
+        MVIVoicePanel *panel = [[MVIVoicePanel alloc] initWithFrame:container.bounds];
+        __weak typeof(self) weakSelf = self;
+        panel.onDismiss = ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            self.activePanel = nil;
+            self.hidden = NO;
+            [self refreshBadge];
+        };
+        self.activePanel = panel;
+        self.hidden = YES;
+        [panel presentInExtensionView:container];
+        return;
+    }
+
     UIWindow *win = [MVIComposerBridge activeHostWindow] ?: self.hostWindow;
-    if (!win) return;
+    if (![MVIComposerBridge isSafeHostWindow:win]) return;
 
     [self.haptic impactOccurred];
     if (self.activePanel && self.activePanel.superview) {
