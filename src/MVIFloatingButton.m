@@ -72,6 +72,10 @@ static const CGFloat kButtonSize = 48.0;
     return self;
 }
 
+- (BOOL)isPanelOpen {
+    return (self.activePanel != nil && self.activePanel.superview != nil);
+}
+
 - (void)refreshBadge {
     self.langBadge.text = ([MVIConfig shared].language == MVILanguageEN) ? @"EN" : @"VI";
 }
