@@ -175,6 +175,22 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
     return [out copy];
 }
 
++ (NSString *)applyVoiceClearCommand:(NSString *)input {
+    if (input.length == 0) return @"";
+    NSString *s = [input precomposedStringWithCanonicalMapping];
+    NSString *pat = @"(?:^|(?<=\\s))(?:x[oó][aá][\\s,.;:!?]*){3,}";
+    NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:pat
+                                                                        options:NSRegularExpressionCaseInsensitive
+                                                                          error:nil];
+    if (!re) return s;
+    NSArray<NSTextCheckingResult *> *matches = [re matchesInString:s options:0 range:NSMakeRange(0, s.length)];
+    if (matches.count == 0) return s;
+    NSTextCheckingResult *last = matches.lastObject;
+    NSUInteger cutIdx = NSMaxRange(last.range);
+    if (cutIdx >= s.length) return @"";
+    return [[s substringFromIndex:cutIdx] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+}
+
 + (NSString *)applySpokenPunctuationCommands:(NSString *)input language:(MVILanguage)language {
     if (input.length == 0) return @"";
     NSString *s = [input precomposedStringWithCanonicalMapping];
@@ -462,7 +478,9 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
         }
     }
 
-    NSString *result = [self applySpokenEmojiCommands:builder];
+    NSString *cleared = [self applyVoiceClearCommand:builder];
+    if (cleared.length == 0) return @"";
+    NSString *result = [self applySpokenEmojiCommands:cleared];
     result = [self applySpokenPunctuationCommands:result language:language];
     if (language == MVILanguageVI && smartPause) {
         result = [self applyVietnameseSemanticBreaks:result];
@@ -481,7 +499,9 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
                 language:(MVILanguage)language
                  isFinal:(BOOL)isFinal {
     if (rawText.length == 0) return @"";
-    NSString *result = [self applySpokenEmojiCommands:rawText];
+    NSString *cleared = [self applyVoiceClearCommand:rawText];
+    if (cleared.length == 0) return @"";
+    NSString *result = [self applySpokenEmojiCommands:cleared];
     result = [self applySpokenPunctuationCommands:result language:language];
     result = [self cleanupSpacingAndCase:result language:language];
 
