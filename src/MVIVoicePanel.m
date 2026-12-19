@@ -135,13 +135,14 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     [self.closeButton addTarget:self action:@selector(dismissPanel) forControlEvents:UIControlEventTouchUpInside];
     [self.sheetView addSubview:self.closeButton];
 
-    // Status header
+    // Status header (hidden when idle to maximize chat visibility)
     self.statusLabel = [[UILabel alloc] init];
-    self.statusLabel.text = @"Bấm hoặc bấm giữ để ghi âm";
+    self.statusLabel.text = @"";
     self.statusLabel.textColor = [UIColor colorWithWhite:0.95 alpha:1.0];
-    self.statusLabel.font = [UIFont systemFontOfSize:17.0 weight:UIFontWeightMedium];
+    self.statusLabel.font = [UIFont systemFontOfSize:14.5 weight:UIFontWeightMedium];
     self.statusLabel.textAlignment = NSTextAlignmentCenter;
-    self.statusLabel.numberOfLines = 2;
+    self.statusLabel.numberOfLines = 1;
+    self.statusLabel.hidden = YES;
     [self.sheetView addSubview:self.statusLabel];
 
     self.timerLabel = [[UILabel alloc] init];
@@ -176,18 +177,16 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     [self.transcriptScrollView addSubview:self.transcriptLabel];
 
     self.placeholderLabel = [[UILabel alloc] init];
-    self.placeholderLabel.text = @"Nói tiếng Việt hoặc Anh. Hô \"phẩy\", \"chấm\", \"chấm hỏi\" hoặc ngắt nghỉ để tự thêm dấu , . ?";
-    self.placeholderLabel.textColor = [UIColor colorWithWhite:0.52 alpha:1.0];
-    self.placeholderLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightRegular];
-    self.placeholderLabel.numberOfLines = 2;
+    self.placeholderLabel.text = @"";
+    self.placeholderLabel.hidden = YES;
     [self.transcriptContainer addSubview:self.placeholderLabel];
 
     self.clearButton = [self makeMiniActionButton:@"Xóa" color:[UIColor colorWithWhite:0.70 alpha:1.0] action:@selector(didTapClear)];
     self.btnCopy = [self makeMiniActionButton:@"Sao chép" color:[UIColor colorWithWhite:0.86 alpha:1.0] action:@selector(didTapCopy)];
     self.insertButton = [self makeMiniActionButton:@"Chèn vào chat" color:MVIColorHex(0x3B9EFF, 1.0) action:@selector(didTapInsert)];
+    self.insertButton.hidden = YES;
     [self.transcriptContainer addSubview:self.clearButton];
     [self.transcriptContainer addSubview:self.btnCopy];
-    [self.transcriptContainer addSubview:self.insertButton];
 
     // Audio mode action row (Play / Share voice note)
     self.audioActionRow = [[UIView alloc] init];
@@ -276,11 +275,11 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
         }
     }
 
-    CGFloat sheetH = 420.0 + safeBottom;
+    CGFloat sheetH = 318.0 + safeBottom;
     if ([MVIComposerBridge isAppExtension]) {
         sheetH = h;
-    } else if (sheetH > h * 0.85) {
-        sheetH = h * 0.85;
+    } else if (sheetH > h * 0.72) {
+        sheetH = h * 0.72;
     }
     if (!self.isAnimatingOut) {
         self.sheetView.frame = CGRectMake(0, h - sheetH, w, sheetH);
@@ -354,61 +353,61 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     self.handleView.frame = CGRectMake((w - 38) * 0.5, 9, 38, 5);
 
     // Top row
-    CGFloat topY = 22.0;
+    CGFloat topY = 18.0;
     self.langVIButton.frame = CGRectMake(16, topY, 44, 28);
     self.langENButton.frame = CGRectMake(66, topY, 44, 28);
     self.smartPunctButton.frame = CGRectMake(118, topY, 96, 28);
     self.closeButton.frame = CGRectMake(w - 46, topY - 2, 32, 32);
     self.settingsButton.frame = CGRectMake(w - 84, topY - 2, 32, 32);
 
-    // Status + Timer
-    self.statusLabel.frame = CGRectMake(20, 56, w - 40, 22);
-    self.timerLabel.frame = CGRectMake(20, 78, w - 40, 16);
+    // Status + Timer (compact inline, visible only while recording/transcribing)
+    BOOL hasStatus = !self.statusLabel.hidden && self.statusLabel.text.length > 0;
+    self.statusLabel.frame = CGRectMake(18, 50, w - 92, hasStatus ? 20 : 0);
+    self.timerLabel.frame = CGRectMake(w - 72, 51, 56, hasStatus ? 18 : 0);
 
     // Habit suggestion chips
     BOOL showHabits = [MVIConfig shared].habitMemoryEnabled && ([MVIConfig shared].mode == MVIModeText);
     self.habitScrollView.hidden = !showHabits;
-    self.habitScrollView.frame = CGRectMake(16, 98, w - 32, showHabits ? 28 : 0);
+    CGFloat habitY = hasStatus ? 72.0 : 52.0;
+    self.habitScrollView.frame = CGRectMake(16, habitY, w - 32, showHabits ? 26 : 0);
 
     // Transcript box / audio row
-    CGFloat boxY = showHabits ? 132.0 : 106.0;
-    CGFloat boxH = 98.0;
+    CGFloat boxY = showHabits ? (habitY + 30.0) : habitY;
+    CGFloat segH = 38.0;
+    CGFloat segY = sheetH - safeBottom - segH - 8.0;
+    CGFloat micSize = 66.0;
+    CGFloat micCenterY = segY - micSize * 0.5 - 10.0;
+    CGFloat boxH = MAX(68.0, (micCenterY - micSize * 0.5 - 10.0) - boxY);
     self.transcriptContainer.frame = CGRectMake(16, boxY, w - 32, boxH);
-    self.transcriptScrollView.frame = CGRectMake(0, 0, self.transcriptContainer.bounds.size.width, MAX(20.0, boxH - 32.0));
+    self.transcriptScrollView.frame = CGRectMake(0, 0, self.transcriptContainer.bounds.size.width, MAX(20.0, boxH - 28.0));
     [self layoutTranscriptLabel];
-    self.placeholderLabel.frame = CGRectMake(14, 12, self.transcriptContainer.bounds.size.width - 28, 38);
 
-    CGFloat btnY = boxH - 30.0;
-    self.clearButton.frame = CGRectMake(12, btnY, 46, 24);
-    self.insertButton.frame = CGRectMake(self.transcriptContainer.bounds.size.width - 108, btnY, 96, 24);
-    self.btnCopy.frame = CGRectMake(CGRectGetMinX(self.insertButton.frame) - 74, btnY, 68, 24);
+    CGFloat btnY = boxH - 26.0;
+    self.clearButton.frame = CGRectMake(12, btnY, 46, 22);
+    self.btnCopy.frame = CGRectMake(self.transcriptContainer.bounds.size.width - 78, btnY, 68, 22);
 
-    self.audioActionRow.frame = CGRectMake(16, boxY + 26, w - 32, 40);
+    self.audioActionRow.frame = CGRectMake(16, boxY + 14, w - 32, 38);
     CGFloat halfW = (self.audioActionRow.bounds.size.width - 12) * 0.5;
-    self.playAudioButton.frame = CGRectMake(0, 0, halfW, 38);
-    self.playAudioButton.layer.cornerRadius = 19.0;
-    self.shareAudioButton.frame = CGRectMake(halfW + 12, 0, halfW, 38);
-    self.shareAudioButton.layer.cornerRadius = 19.0;
+    self.playAudioButton.frame = CGRectMake(0, 0, halfW, 36);
+    self.playAudioButton.layer.cornerRadius = 18.0;
+    self.shareAudioButton.frame = CGRectMake(halfW + 12, 0, halfW, 36);
+    self.shareAudioButton.layer.cornerRadius = 18.0;
 
-    // Big blue mic button
-    CGFloat micSize = 82.0;
+    // Circular mic button (matches icon style)
     CGFloat micCenterX = w * 0.5;
-    CGFloat micCenterY = boxY + boxH + 62.0;
     self.micButton.frame = CGRectMake(micCenterX - micSize * 0.5, micCenterY - micSize * 0.5, micSize, micSize);
     self.micButton.layer.cornerRadius = micSize * 0.5;
 
-    CGFloat ringSize = micSize + 24.0;
+    CGFloat ringSize = micSize + 20.0;
     self.pulseRingView.frame = CGRectMake(micCenterX - ringSize * 0.5, micCenterY - ringSize * 0.5, ringSize, ringSize);
     self.pulseRingView.layer.cornerRadius = ringSize * 0.5;
 
-    CGFloat iconSize = 44.0;
+    CGFloat iconSize = 36.0;
     self.micIcon.frame = CGRectMake((micSize - iconSize) * 0.5, (micSize - iconSize) * 0.5, iconSize, iconSize);
 
     // Bottom segmented toggle
     CGFloat segW = MIN(w - 40.0, 324.0);
-    CGFloat segH = 42.0;
     CGFloat segX = (w - segW) * 0.5;
-    CGFloat segY = sheetH - safeBottom - segH - 12.0;
     self.segmentTrack.frame = CGRectMake(segX, segY, segW, segH);
     self.segmentTrack.layer.cornerRadius = segH * 0.5;
 
@@ -617,10 +616,7 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     [self.audioModeButton setTitleColor:(!isText ? UIColor.whiteColor : [UIColor colorWithWhite:0.78 alpha:1.0]) forState:UIControlStateNormal];
     [self.textModeButton setTitleColor:(isText ? UIColor.whiteColor : [UIColor colorWithWhite:0.78 alpha:1.0]) forState:UIControlStateNormal];
 
-    self.placeholderLabel.text = isVI
-        ? @"Nói tiếng Việt. Hô \"phẩy\", \"chấm\", \"chấm hỏi\" hoặc ngắt nghỉ để tự ra dấu , . ?"
-        : @"Speak English. Say \"comma\", \"period\", \"question mark\" or pause for auto , . ?";
-    self.placeholderLabel.hidden = (self.transcriptLabel.text.length > 0);
+    self.placeholderLabel.hidden = YES;
 
     CGRect targetFrame = isText ? self.textModeButton.frame : self.audioModeButton.frame;
     if (animated) {
@@ -741,6 +737,9 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 
 - (void)micTouchDown {
     [self.haptic impactOccurred];
+    [UIView animateWithDuration:0.10 animations:^{
+        self.micButton.transform = CGAffineTransformMakeScale(0.92, 0.92);
+    }];
     self.pressDownTime = CACurrentMediaTime();
     self.holdThresholdReached = NO;
 
@@ -765,6 +764,9 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 }
 
 - (void)micTouchUp {
+    [UIView animateWithDuration:0.12 animations:^{
+        self.micButton.transform = CGAffineTransformIdentity;
+    }];
     if (!self.isHoldSession) return;
     CFTimeInterval elapsed = CACurrentMediaTime() - self.pressDownTime;
     if (self.holdThresholdReached || elapsed >= 0.30) {
@@ -946,7 +948,10 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 #pragma mark - MVISpeechEngineDelegate
 
 - (void)speechEngine:(id)engine didChangeState:(MVIState)state statusText:(NSString *)statusText {
-    self.statusLabel.text = statusText;
+    BOOL isIdle = (state == MVIStateIdle);
+    BOOL showStatus = !isIdle && statusText.length > 0 && ![statusText isEqualToString:@"Bấm hoặc bấm giữ để ghi âm"];
+    self.statusLabel.text = showStatus ? statusText : @"";
+    self.statusLabel.hidden = !showStatus;
     BOOL active = (state == MVIStateListening || state == MVIStateRecordingAudio);
 
     [UIView animateWithDuration:0.18 animations:^{
@@ -958,10 +963,11 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
         }
     }];
 
-    if (state == MVIStateIdle) {
+    if (isIdle) {
         self.timerLabel.text = @"";
         [self refreshControlsFromConfigAnimated:NO];
     }
+    [self setNeedsLayout];
 }
 
 - (void)speechEngine:(id)engine didUpdateTranscript:(NSString *)text isFinal:(BOOL)isFinal {
