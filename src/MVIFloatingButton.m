@@ -123,7 +123,7 @@ static const CGFloat kButtonSize = 48.0;
 - (CGFloat)clampedMaxYInBounds:(CGRect)bounds safeBottom:(CGFloat)safeBottom {
     CGFloat maxY = bounds.size.height - MAX(safeBottom + kButtonSize * 0.5 + 12.0, kButtonSize * 0.5 + 24.0);
     if (self.keyboardVisible && self.keyboardTopY > 120.0 && self.keyboardTopY < bounds.size.height - 40.0) {
-        CGFloat aboveKb = self.keyboardTopY - kButtonSize * 0.5 - 10.0;
+        CGFloat aboveKb = self.keyboardTopY - kButtonSize * 0.5 - 56.0;
         maxY = MIN(maxY, aboveKb);
     }
     return MAX(maxY, 96.0);

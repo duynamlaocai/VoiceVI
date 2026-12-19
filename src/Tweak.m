@@ -15,7 +15,7 @@ static void MVIPositionButtonAboveKeyboard(UIWindow *win, CGRect kbEndFrame) {
     btn.hidden = NO;
 
     if (kbEndFrame.size.height > 40.0) {
-        CGFloat maxAllowedY = kbEndFrame.origin.y - btn.bounds.size.height * 0.5 - 10.0;
+        CGFloat maxAllowedY = kbEndFrame.origin.y - btn.bounds.size.height * 0.5 - 56.0;
         if (![MVIConfig shared].hasSavedFloatingPosition) {
             CGFloat x = win.bounds.size.width - btn.bounds.size.width * 0.5 - 12.0;
             CGFloat y = MAX(maxAllowedY, 90.0);
