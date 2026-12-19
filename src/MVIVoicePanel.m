@@ -218,6 +218,7 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     self.micIcon = [[MVIIconView alloc] initWithFrame:CGRectZero];
     self.micIcon.tintColorOverride = UIColor.whiteColor;
     self.micIcon.showTextBadge = YES;
+    self.micIcon.useWaveStyle = NO;
     [self.micButton addSubview:self.micIcon];
 
     // Segmented mode toggle matching screenshot: "Gửi bản ghi âm" | "Gửi dạng văn bản"
@@ -275,11 +276,11 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
         }
     }
 
-    CGFloat sheetH = 318.0 + safeBottom;
+    CGFloat sheetH = 342.0 + safeBottom;
     if ([MVIComposerBridge isAppExtension]) {
         sheetH = h;
-    } else if (sheetH > h * 0.72) {
-        sheetH = h * 0.72;
+    } else if (sheetH > h * 0.76) {
+        sheetH = h * 0.76;
     }
     if (!self.isAnimatingOut) {
         self.sheetView.frame = CGRectMake(0, h - sheetH, w, sheetH);
@@ -365,19 +366,17 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     self.statusLabel.frame = CGRectMake(18, 50, w - 92, hasStatus ? 20 : 0);
     self.timerLabel.frame = CGRectMake(w - 72, 51, 56, hasStatus ? 18 : 0);
 
-    // Habit suggestion chips
-    BOOL showHabits = [MVIConfig shared].habitMemoryEnabled && ([MVIConfig shared].mode == MVIModeText);
-    self.habitScrollView.hidden = !showHabits;
-    CGFloat habitY = hasStatus ? 72.0 : 52.0;
-    self.habitScrollView.frame = CGRectMake(16, habitY, w - 32, showHabits ? 26 : 0);
+    // Hide habit chips bar so transcript box expands to full height
+    self.habitScrollView.hidden = YES;
+    self.habitScrollView.frame = CGRectZero;
 
     // Transcript box / audio row
-    CGFloat boxY = showHabits ? (habitY + 30.0) : habitY;
+    CGFloat boxY = hasStatus ? 74.0 : 52.0;
     CGFloat segH = 38.0;
-    CGFloat segY = sheetH - safeBottom - segH - 8.0;
-    CGFloat micSize = 66.0;
-    CGFloat micCenterY = segY - micSize * 0.5 - 10.0;
-    CGFloat boxH = MAX(68.0, (micCenterY - micSize * 0.5 - 10.0) - boxY);
+    CGFloat segY = sheetH - MAX(safeBottom * 0.45, 4.0) - segH - 2.0;
+    CGFloat micSize = 82.0;
+    CGFloat micCenterY = segY - micSize * 0.5 - 14.0;
+    CGFloat boxH = MAX(86.0, (micCenterY - micSize * 0.5 - 12.0) - boxY);
     self.transcriptContainer.frame = CGRectMake(16, boxY, w - 32, boxH);
     self.transcriptScrollView.frame = CGRectMake(0, 0, self.transcriptContainer.bounds.size.width, MAX(20.0, boxH - 28.0));
     [self layoutTranscriptLabel];
@@ -386,23 +385,23 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     self.clearButton.frame = CGRectMake(12, btnY, 46, 22);
     self.btnCopy.frame = CGRectMake(self.transcriptContainer.bounds.size.width - 78, btnY, 68, 22);
 
-    self.audioActionRow.frame = CGRectMake(16, boxY + 14, w - 32, 38);
+    self.audioActionRow.frame = CGRectMake(16, boxY + 24, w - 32, 38);
     CGFloat halfW = (self.audioActionRow.bounds.size.width - 12) * 0.5;
     self.playAudioButton.frame = CGRectMake(0, 0, halfW, 36);
     self.playAudioButton.layer.cornerRadius = 18.0;
     self.shareAudioButton.frame = CGRectMake(halfW + 12, 0, halfW, 36);
     self.shareAudioButton.layer.cornerRadius = 18.0;
 
-    // Circular mic button (matches icon style)
+    // Circular mic button (original 82pt size with soundwave mic icon)
     CGFloat micCenterX = w * 0.5;
     self.micButton.frame = CGRectMake(micCenterX - micSize * 0.5, micCenterY - micSize * 0.5, micSize, micSize);
     self.micButton.layer.cornerRadius = micSize * 0.5;
 
-    CGFloat ringSize = micSize + 20.0;
+    CGFloat ringSize = micSize + 24.0;
     self.pulseRingView.frame = CGRectMake(micCenterX - ringSize * 0.5, micCenterY - ringSize * 0.5, ringSize, ringSize);
     self.pulseRingView.layer.cornerRadius = ringSize * 0.5;
 
-    CGFloat iconSize = 36.0;
+    CGFloat iconSize = 44.0;
     self.micIcon.frame = CGRectMake((micSize - iconSize) * 0.5, (micSize - iconSize) * 0.5, iconSize, iconSize);
 
     // Bottom segmented toggle
@@ -602,7 +601,7 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     [self.smartPunctButton setTitleColor:(cfg.smartPausePunctuation ? MVIColorHex(0x6EE7A7, 1.0) : [UIColor colorWithWhite:0.65 alpha:1.0]) forState:UIControlStateNormal];
 
     self.micIcon.showTextBadge = isText;
-    self.habitScrollView.hidden = !(cfg.habitMemoryEnabled && isText);
+    self.habitScrollView.hidden = YES;
     self.transcriptContainer.hidden = !isText;
     self.audioActionRow.hidden = isText;
 

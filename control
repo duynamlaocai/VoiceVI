@@ -1,11 +1,12 @@
 Package: com.neon.voicevi
 Name: VoiceVI
-Version: 1.0.9
+Version: 1.1.0
 Architecture: iphoneos-arm64e
 Description: Auto-show voice-to-text mic whenever the keyboard opens (works with LabanKey & all keyboards, RootHide).
 Maintainer: Neon
 Author: Neon
 Section: Tweaks
+Icon: https://duynamlaocai.github.io/VoiceVI/icon.png
 Depends: mobilesubstrate | ellekit, firmware (>= 15.0)
 Replaces: com.neon.messengervoicevi
 Conflicts: com.neon.messengervoicevi

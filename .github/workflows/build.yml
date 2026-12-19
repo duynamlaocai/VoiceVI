@@ -38,15 +38,20 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
       - name: Download DEB
         uses: actions/download-artifact@v4
         with:
           name: VoiceVI-roothide
           path: repo/debs
 
-      - name: Generate APT Repo Metadata
+      - name: Generate APT Repo Metadata & Icons
         run: |
-          sudo apt-get update && sudo apt-get install -y dpkg-dev bzip2
+          sudo apt-get update && sudo apt-get install -y dpkg-dev bzip2 python3-pil
+          python3 scripts/gen_icon.py
+          mv icon.png CydiaIcon.png repo/
           cd repo
           dpkg-scanpackages -m debs /dev/null > Packages
           gzip -c Packages > Packages.gz
