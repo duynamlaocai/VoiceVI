@@ -260,8 +260,9 @@
         }
     }
     if (@available(iOS 16.0, *)) {
-        // Keep punctuation from Apple's recognizer as baseline, enhanced by MVIPunctuator.
-        self.recognitionRequest.addsPunctuation = YES;
+        // Let MVIPunctuator control punctuation cleanly when smartPausePunctuation is ON,
+        // so Apple's recognizer never turns spoken "dấu phẩy" into ".".
+        self.recognitionRequest.addsPunctuation = !cfg.smartPausePunctuation;
     }
 
     MVILanguage activeLang = cfg.language;

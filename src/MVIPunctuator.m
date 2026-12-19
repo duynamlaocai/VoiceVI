@@ -230,11 +230,17 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
             @[[NSString stringWithFormat:@"%@dấu\\s+hai\\s+chấm%@", wbL, wbR], @":"],
             @[[NSString stringWithFormat:@"%@hai\\s+chấm%@", wbL, wbR], @":"],
 
-            @[[NSString stringWithFormat:@"%@dấu\\s+chấm\\s+câu%@", wbL, wbR], @"."],
-            @[[NSString stringWithFormat:@"%@chấm\\s+câu%@", wbL, wbR], @"."],
-            @[[NSString stringWithFormat:@"%@dấu\\s+chấm%@", wbL, wbR], @"."],
-            @[[NSString stringWithFormat:@"%@dấu\\s+phẩy%@", wbL, wbR], @","],
-            @[[NSString stringWithFormat:@"%@hô\\s+phẩy%@", wbL, wbR], @","],
+            // Handle Apple Speech outputting literal "dấu ," / "dấu ." / "dấu ?"
+            @[[NSString stringWithFormat:@"%@dấu\\s*,[.,;!?]*", wbL], @","],
+            @[[NSString stringWithFormat:@"%@dấu\\s*\\?[.,;!?]*", wbL], @"?"],
+            @[[NSString stringWithFormat:@"%@dấu\\s*![.,;!?]*", wbL], @"!"],
+            @[[NSString stringWithFormat:@"%@dấu\\s*\\.[.,;!?]*", wbL], @"."],
+
+            @[[NSString stringWithFormat:@"%@dấu\\s+chấm\\s+câu%@[.,;!?]*", wbL, wbR], @"."],
+            @[[NSString stringWithFormat:@"%@chấm\\s+câu%@[.,;!?]*", wbL, wbR], @"."],
+            @[[NSString stringWithFormat:@"%@dấu\\s+chấm%@[.,;!?]*", wbL, wbR], @"."],
+            @[[NSString stringWithFormat:@"%@dấu\\s+phẩy%@[.,;!?]*", wbL, wbR], @","],
+            @[[NSString stringWithFormat:@"%@hô\\s+phẩy%@[.,;!?]*", wbL, wbR], @","],
 
             @[[NSString stringWithFormat:@"%@xuống\\s+dòng%@", wbL, wbR], @"\n"],
             @[[NSString stringWithFormat:@"%@dòng\\s+mới%@", wbL, wbR], @"\n"],
@@ -246,10 +252,10 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
             @[[NSString stringWithFormat:@"%@gạch\\s+ngang%@", wbL, wbR], @" - "],
 
             // Standalone "chấm" — skip common Vietnamese compound words before/after.
-            @[[NSString stringWithFormat:@"(?<!nước\\s)(?<!mắm\\s)(?<!đồ\\s)(?<!gia\\s)(?<!tương\\s)(?<!muối\\s)(?<!được\\s)(?<!bị\\s)%@chấm(?!\\s+(?:công|điểm|bài|dứt|mút|thi|hỏi|than|cảm|phẩy|nước|mắm|muối|ớt|tương|cà|đỏ|đen|bi))%@", wbL, wbR], @"."],
+            @[[NSString stringWithFormat:@"(?<!nước\\s)(?<!mắm\\s)(?<!đồ\\s)(?<!gia\\s)(?<!tương\\s)(?<!muối\\s)(?<!được\\s)(?<!bị\\s)%@chấm(?!\\s+(?:công|điểm|bài|dứt|mút|thi|hỏi|than|cảm|phẩy|nước|mắm|muối|ớt|tương|cà|đỏ|đen|bi))%@[.,;!?]*", wbL, wbR], @"."],
 
             // Standalone "phẩy" — skip "phẩy tay", "phẩy lông", "phẩy bụi", "phẩy nước", "dấy phẩy".
-            @[[NSString stringWithFormat:@"%@phẩy(?!\\s+(?:tay|lông|bụi|nước|gió|quạt))%@", wbL, wbR], @","],
+            @[[NSString stringWithFormat:@"%@phẩy(?!\\s+(?:tay|lông|bụi|nước|gió|quạt))%@[.,;!?]*", wbL, wbR], @","],
         ];
     }
 
@@ -263,6 +269,29 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
                                              options:0
                                                range:NSMakeRange(0, s.length)
                                         withTemplate:rule[1]];
+        }
+    }
+    return s;
+}
+
++ (NSString *)applyVietnameseSemanticBreaks:(NSString *)input {
+    if (input.length < 12) return input;
+    NSString *s = input;
+    // Insert comma before natural Vietnamese clause-connectors if not already preceded by punctuation.
+    NSArray<NSString *> *commaBefore = @[
+        @"nhưng mà", @"nhưng", @"tuy nhiên", @"vì vậy", @"cho nên", @"nếu không",
+        @"mà lại", @"hay là", @"hoặc là", @"còn lại"
+    ];
+    for (NSString *kw in commaBefore) {
+        NSString *pat = [NSString stringWithFormat:@"(?<![,.;:!?\\n])\\s+(%@)(?=\\s)", kw];
+        NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:pat
+                                                                            options:NSRegularExpressionCaseInsensitive
+                                                                              error:nil];
+        if (re) {
+            s = [re stringByReplacingMatchesInString:s
+                                             options:0
+                                               range:NSMakeRange(0, s.length)
+                                        withTemplate:@", $1"];
         }
     }
     return s;
@@ -392,6 +421,9 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
 
     NSString *result = [self applySpokenEmojiCommands:builder];
     result = [self applySpokenPunctuationCommands:result language:language];
+    if (language == MVILanguageVI && smartPause) {
+        result = [self applyVietnameseSemanticBreaks:result];
+    }
     result = [self cleanupSpacingAndCase:result language:language];
 
     if (isFinal && result.length > 0 && !MVIEndsWithPunctuation(result)) {
