@@ -153,7 +153,7 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
 
 + (NSString *)applySpokenEmojiCommands:(NSString *)input {
     if (input.length == 0) return @"";
-    NSString *pattern = @"(?:^|(?<=\\s))(?:thêm\\s+|chèn\\s+|đọc\\s+)?(?:chữ\\s+)?(?:icon|biểu\\s+cảm)(?:\\s+(tim|trái\\s+tim|cười|khóc|buồn|giận|like|ok|hoa|lửa|ngủ|chúc\\s+mừng|cảm\\s+ơn))?(?=$|[\\s,.;:!?])";
+    NSString *pattern = @"(?:^|(?<=\\s))(?:thêm\\s+|chèn\\s+|đọc\\s+)?(?:chữ\\s+)?(?:icon|biểu\\s+cảm|ai\\s+con|ai\\s+còn|i\\s+con|ai\\s+cần)(?:\\s+(tim|trái\\s+tim|cười|khóc|buồn|giận|like|ok|hoa|lửa|ngủ|chúc\\s+mừng|cảm\\s+ơn))?(?=$|[\\s,.;:!?])";
     NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:pattern
                                                                         options:NSRegularExpressionCaseInsensitive
                                                                           error:nil];

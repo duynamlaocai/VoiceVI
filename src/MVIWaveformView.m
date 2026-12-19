@@ -64,7 +64,7 @@
     }
     path.lineWidth = lw;
     path.lineCapStyle = kCGLineCapRound;
-    path.lineJoinStyle = kCGLineJoinStyleRound;
+    path.lineJoinStyle = kCGLineJoinRound;
     [color setStroke];
     [path stroke];
 }

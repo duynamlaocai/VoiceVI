@@ -269,7 +269,7 @@
     }
     if (cfg.language == MVILanguageVI) {
         self.recognitionRequest.contextualStrings = @[
-            @"ơ đì mé", @"đì mé", @"dấu phẩy", @"dấu chấm", @"chấm hỏi",
+            @"ơ đì mé", @"đì mé", @"icon", @"biểu cảm", @"dấu phẩy", @"dấu chấm", @"chấm hỏi",
             @"xóa xóa xóa", @"VoiceVI", @"LabanKey", @"Messenger", @"Zalo"
         ];
     }
