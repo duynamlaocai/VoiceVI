@@ -139,7 +139,7 @@ typedef NS_ENUM(NSInteger, MVIActionRow) {
             cell.detailTextLabel.text = pack.isPackInstalled ? @"Đã tải" : @"Chưa tải";
             break;
         case MVIActionRowWhisperAPI:
-            cell.textLabel.text = @"Cấu hình Whisper / Groq API";
+            cell.textLabel.text = @"Cấu hình Gemini / Groq / Whisper API";
             cell.detailTextLabel.text = cfg.sttApiKey.length > 0 ? @"Đã nhập" : @"Tùy chọn";
             break;
         case MVIActionRowGuide:

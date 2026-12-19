@@ -181,8 +181,8 @@
             return;
         }
 
-        // Use Whisper/Groq API directly whenever an API key is configured and On-Device isn't forced.
-        if (cfg.sttEndpointURL.length > 0 && cfg.sttApiKey.length > 0 && !cfg.preferOnDevice) {
+        // Use Gemini / Whisper / Groq API directly whenever an API key is configured and On-Device isn't forced.
+        if (cfg.sttApiKey.length > 0 && ([cfg.sttApiKey hasPrefix:@"AIza"] || cfg.sttEndpointURL.length > 0) && !cfg.preferOnDevice) {
             self.usingWhisperFallback = YES;
             [self beginAudioRecorderInternalForWhisper:YES];
             return;
@@ -522,7 +522,12 @@
 
         if (self.usingWhisperFallback) {
             self.usingWhisperFallback = NO;
-            [self uploadAudioToWhisperEndpoint:url];
+            MVIConfig *cfg = [MVIConfig shared];
+            if ([cfg.sttApiKey hasPrefix:@"AIza"] || [cfg.sttEndpointURL containsString:@"generativelanguage.googleapis.com"]) {
+                [self uploadAudioToGeminiEndpoint:url];
+            } else {
+                [self uploadAudioToWhisperEndpoint:url];
+            }
         } else {
             self.lastAudioFileURL = url;
             [self updateState:MVIStateIdle status:@"Đã lưu bản ghi âm"];
@@ -658,6 +663,114 @@ forHTTPHeaderField:@"Content-Type"];
         NSString *text = [json isKindOfClass:[NSDictionary class]] ? json[@"text"] : nil;
         if (![text isKindOfClass:[NSString class]] || text.length == 0) {
             [self emitError:@"Không nhận được nội dung văn bản từ STT." needsPlistHelp:NO];
+            return;
+        }
+        NSString *formatted = [MVIPunctuator formatText:text language:lang isFinal:YES];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self.delegate speechEngine:self didUpdateTranscript:formatted isFinal:YES];
+        });
+        [self updateState:MVIStateIdle status:@"Bấm hoặc bấm giữ để ghi âm"];
+    }];
+    [task resume];
+}
+
+#pragma mark - Gemini Audio Transcription
+
+- (void)uploadAudioToGeminiEndpoint:(NSURL *)audioURL {
+    MVIConfig *cfg = [MVIConfig shared];
+    NSData *audioData = [NSData dataWithContentsOfURL:audioURL];
+    if (!audioData || audioData.length < 256) {
+        [self emitError:@"Bản ghi quá ngắn, hãy nói lại." needsPlistHelp:NO];
+        return;
+    }
+
+    NSString *apiKey = [cfg.sttApiKey stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (apiKey.length == 0) {
+        [self emitError:@"Chưa nhập Gemini API Key." needsPlistHelp:NO];
+        return;
+    }
+
+    NSString *model = [cfg.sttModel stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (model.length == 0 || [model.lowercaseString containsString:@"whisper"]) {
+        model = @"gemini-2.5-flash";
+    }
+
+    NSString *encodedKey = [apiKey stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]] ?: apiKey;
+    NSString *urlString = [NSString stringWithFormat:@"https://generativelanguage.googleapis.com/v1beta/models/%@:generateContent?key=%@", model, encodedKey];
+    NSURL *endpoint = [NSURL URLWithString:urlString];
+    if (!endpoint) {
+        [self emitError:@"Gemini Endpoint URL không hợp lệ." needsPlistHelp:NO];
+        return;
+    }
+
+    MVILanguage lang = cfg.language;
+    [self updateState:MVIStateTranscribing status:@"Gemini đang nghe-chép..."];
+
+    NSString *prompt = (lang == MVILanguageVI)
+        ? @"Chép lại chính xác nguyên văn lời nói trong đoạn âm thanh này bằng tiếng Việt (giữ đúng thanh điệu như đì, đi, ơ đì mé, wtf, icon, hoặc từ tiếng Anh xen kẽ nếu có). Chỉ trả về đúng văn bản đã nói, không thêm giải thích hay dấu ngoặc kép."
+        : @"Transcribe the exact spoken words in this audio in English. Return only the transcribed text with natural punctuation, no explanations or quotes.";
+
+    NSDictionary *payload = @{
+        @"contents": @[
+            @{
+                @"parts": @[
+                    @{ @"text": prompt },
+                    @{
+                        @"inline_data": @{
+                            @"mime_type": @"audio/mp4",
+                            @"data": [audioData base64EncodedStringWithOptions:0]
+                        }
+                    }
+                ]
+            }
+        ],
+        @"generationConfig": @{
+            @"temperature": @0.0
+        }
+    };
+
+    NSError *jsonErr = nil;
+    NSData *body = [NSJSONSerialization dataWithJSONObject:payload options:0 error:&jsonErr];
+    if (!body || jsonErr) {
+        [self emitError:@"Lỗi đóng gói dữ liệu Gemini." needsPlistHelp:NO];
+        return;
+    }
+
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:endpoint];
+    req.HTTPMethod = @"POST";
+    req.timeoutInterval = 30.0;
+    [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    req.HTTPBody = body;
+
+    __weak typeof(self) weakSelf = self;
+    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:req
+                                                                 completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        [[NSFileManager defaultManager] removeItemAtURL:audioURL error:nil];
+
+        if (err) {
+            [self emitError:[NSString stringWithFormat:@"Lỗi mạng Gemini: %@", err.localizedDescription] needsPlistHelp:NO];
+            return;
+        }
+        NSHTTPURLResponse *http = (NSHTTPURLResponse *)resp;
+        if (http && (http.statusCode < 200 || http.statusCode >= 300)) {
+            NSString *raw = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] ?: @"";
+            NSString *shortRaw = raw.length > 160 ? [raw substringToIndex:160] : raw;
+            [self emitError:[NSString stringWithFormat:@"Gemini HTTP %ld: %@", (long)http.statusCode, shortRaw] needsPlistHelp:NO];
+            return;
+        }
+        NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        NSArray *candidates = [json isKindOfClass:[NSDictionary class]] ? json[@"candidates"] : nil;
+        NSDictionary *first = ([candidates isKindOfClass:[NSArray class]] && candidates.count > 0) ? candidates[0] : nil;
+        NSDictionary *content = [first isKindOfClass:[NSDictionary class]] ? first[@"content"] : nil;
+        NSArray *parts = [content isKindOfClass:[NSDictionary class]] ? content[@"parts"] : nil;
+        NSDictionary *p0 = ([parts isKindOfClass:[NSArray class]] && parts.count > 0) ? parts[0] : nil;
+        NSString *text = [p0 isKindOfClass:[NSDictionary class]] ? p0[@"text"] : nil;
+        text = [text isKindOfClass:[NSString class]] ? [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] : nil;
+
+        if (text.length == 0) {
+            [self emitError:@"Gemini không trả về nội dung văn bản." needsPlistHelp:NO];
             return;
         }
         NSString *formatted = [MVIPunctuator formatText:text language:lang isFinal:YES];
