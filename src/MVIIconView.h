@@ -7,6 +7,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) UIColor *tintColorOverride;
 @property (nonatomic, assign) BOOL showTextBadge;
 @property (nonatomic, assign) BOOL useWaveStyle;
+@property (nonatomic, assign) BOOL isRecording;
 
 @end
 

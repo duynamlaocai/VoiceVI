@@ -129,12 +129,14 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     self.closeButton.hidden = YES;
     [self.sheetView addSubview:self.closeButton];
 
-    // Status header (hidden when idle; shown only during active recording/transcribing)
+    // Top-bar status + timer (placed in the top gap between "Dấu tự động" and gear icon)
     self.statusLabel = [[UILabel alloc] init];
     self.statusLabel.text = @"";
-    self.statusLabel.textColor = [UIColor colorWithWhite:0.95 alpha:1.0];
-    self.statusLabel.font = [UIFont systemFontOfSize:16.0 weight:UIFontWeightMedium];
+    self.statusLabel.textColor = [UIColor colorWithWhite:0.92 alpha:1.0];
+    self.statusLabel.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightSemibold];
     self.statusLabel.textAlignment = NSTextAlignmentCenter;
+    self.statusLabel.adjustsFontSizeToFitWidth = YES;
+    self.statusLabel.minimumScaleFactor = 0.75;
     self.statusLabel.numberOfLines = 1;
     self.statusLabel.hidden = YES;
     [self.sheetView addSubview:self.statusLabel];
@@ -142,8 +144,9 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     self.timerLabel = [[UILabel alloc] init];
     self.timerLabel.text = @"";
     self.timerLabel.textColor = MVIColorHex(0x64A8FF, 1.0);
-    self.timerLabel.font = [UIFont monospacedDigitSystemFontOfSize:13.0 weight:UIFontWeightMedium];
+    self.timerLabel.font = [UIFont monospacedDigitSystemFontOfSize:11.5 weight:UIFontWeightBold];
     self.timerLabel.textAlignment = NSTextAlignmentCenter;
+    self.timerLabel.hidden = YES;
     [self.sheetView addSubview:self.timerLabel];
 
     // Live transcript box
@@ -353,20 +356,21 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     CGFloat topY = 24.0;
     self.langVIButton.frame = CGRectMake(16, topY, 54, 28);
     self.langENButton.frame = CGRectMake(76, topY, 54, 28);
-    self.smartPunctButton.frame = CGRectMake(136, topY, 96, 28);
+    self.smartPunctButton.frame = CGRectMake(136, topY, 94, 28);
     self.settingsButton.frame = CGRectMake(w - 46, topY - 2, 32, 32);
 
-    // Status + Timer (visible only when active/listening/error)
-    BOOL hasStatus = !self.statusLabel.hidden && self.statusLabel.text.length > 0;
-    self.statusLabel.frame = CGRectMake(20, 60, w - 40, hasStatus ? 22 : 0);
-    self.timerLabel.frame = CGRectMake(20, 82, w - 40, hasStatus ? 16 : 0);
+    // Status + Timer inside the top gap between "Dấu tự động" and Settings gear
+    CGFloat statusX = CGRectGetMaxX(self.smartPunctButton.frame) + 6.0;
+    CGFloat statusW = MAX(40.0, CGRectGetMinX(self.settingsButton.frame) - statusX - 6.0);
+    self.statusLabel.frame = CGRectMake(statusX, topY - 2, statusW, 16);
+    self.timerLabel.frame = CGRectMake(statusX, topY + 14, statusW, 15);
 
     self.habitScrollView.hidden = YES;
     self.habitScrollView.frame = CGRectZero;
 
-    // Transcript box / audio row
-    CGFloat boxY = hasStatus ? 104.0 : 68.0;
-    CGFloat boxH = 216.0 - boxY;
+    // Transcript box stays tall and steady at y = 66
+    CGFloat boxY = 66.0;
+    CGFloat boxH = 150.0;
     self.transcriptContainer.frame = CGRectMake(16, boxY, w - 32, boxH);
     self.transcriptScrollView.frame = CGRectMake(0, 0, self.transcriptContainer.bounds.size.width, MAX(20.0, boxH - 32.0));
     [self layoutTranscriptLabel];
@@ -383,15 +387,17 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     self.shareAudioButton.frame = CGRectMake(halfW + 12, 0, halfW, 38);
     self.shareAudioButton.layer.cornerRadius = 19.0;
 
-    // Big blue mic button
+    // Big blue mic button (use bounds+center so scale transform never distorts circle into oval)
     CGFloat micSize = 86.0;
     CGFloat micCenterX = w * 0.5;
     CGFloat micCenterY = 278.0;
-    self.micButton.frame = CGRectMake(micCenterX - micSize * 0.5, micCenterY - micSize * 0.5, micSize, micSize);
+    self.micButton.bounds = CGRectMake(0, 0, micSize, micSize);
+    self.micButton.center = CGPointMake(micCenterX, micCenterY);
     self.micButton.layer.cornerRadius = micSize * 0.5;
 
     CGFloat ringSize = micSize + 24.0;
-    self.pulseRingView.frame = CGRectMake(micCenterX - ringSize * 0.5, micCenterY - ringSize * 0.5, ringSize, ringSize);
+    self.pulseRingView.bounds = CGRectMake(0, 0, ringSize, ringSize);
+    self.pulseRingView.center = CGPointMake(micCenterX, micCenterY);
     self.pulseRingView.layer.cornerRadius = ringSize * 0.5;
 
     CGFloat iconSize = 44.0;
@@ -949,6 +955,8 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     self.statusLabel.text = showStatus ? statusText : @"";
     self.statusLabel.hidden = !showStatus;
     BOOL active = (state == MVIStateListening || state == MVIStateRecordingAudio);
+    self.timerLabel.hidden = !active;
+    self.micIcon.isRecording = active;
 
     [UIView animateWithDuration:0.18 animations:^{
         self.micButton.backgroundColor = active ? MVIColorHex(0xFF3B30, 1.0) : MVIColorHex(0x0A7CFF, 1.0);
@@ -963,7 +971,6 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
         self.timerLabel.text = @"";
         [self refreshControlsFromConfigAnimated:NO];
     }
-    [self setNeedsLayout];
 }
 
 - (void)speechEngine:(id)engine didUpdateTranscript:(NSString *)text isFinal:(BOOL)isFinal {

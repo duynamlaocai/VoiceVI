@@ -30,6 +30,12 @@
     [self setNeedsDisplay];
 }
 
+- (void)setIsRecording:(BOOL)isRecording {
+    if (_isRecording == isRecording) return;
+    _isRecording = isRecording;
+    [self setNeedsDisplay];
+}
+
 - (void)drawRect:(CGRect)rect {
     CGContextRef ctx = UIGraphicsGetCurrentContext();
     if (!ctx) return;
@@ -40,6 +46,30 @@
     UIColor *color = self.tintColorOverride ?: UIColor.whiteColor;
     [color setFill];
     [color setStroke];
+
+    if (self.isRecording) {
+        // Active recording icon: crisp rounded Stop square flanked by 2 symmetric soundwave bars
+        CGFloat sq = size * 0.34;
+        UIBezierPath *stopRect = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(ox + (size - sq) * 0.5, oy + (size - sq) * 0.5, sq, sq)
+                                                            cornerRadius:sq * 0.24];
+        [stopRect fill];
+
+        CGFloat barW = MAX(2.0, size * 0.075);
+        CGFloat midY = oy + size * 0.5;
+        CGFloat cx = ox + size * 0.5;
+        CGFloat innerH = size * 0.42;
+        CGFloat outerH = size * 0.24;
+        CGFloat dx1 = size * 0.28;
+        CGFloat dx2 = size * 0.40;
+        CGFloat xs[] = { cx - dx1 - barW * 0.5, cx + dx1 - barW * 0.5, cx - dx2 - barW * 0.5, cx + dx2 - barW * 0.5 };
+        CGFloat hs[] = { innerH, innerH, outerH, outerH };
+        for (int i = 0; i < 4; i++) {
+            UIBezierPath *bar = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(xs[i], midY - hs[i] * 0.5, barW, hs[i])
+                                                           cornerRadius:barW * 0.5];
+            [bar fill];
+        }
+        return;
+    }
 
     if (self.useWaveStyle) {
         // Centered mic + symmetric soundwave bars (press-and-hold mic button)
