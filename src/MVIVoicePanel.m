@@ -5,6 +5,7 @@
 #import "MVISpeechEngine.h"
 #import "MVIOfflinePackManager.h"
 #import "MVIHabitMemory.h"
+#import "MVISettingsViewController.h"
 
 @interface MVIVoicePanel () <MVISpeechEngineDelegate>
 
@@ -794,98 +795,29 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 
 - (void)didTapSettings {
     UIViewController *topVC = [MVIComposerBridge topViewController];
-    if (!topVC) {
-        // Inside Keyboard Extension (.appex), cycle quick offline/habit mode via toast.
-        MVIOfflinePackManager *pack = [MVIOfflinePackManager shared];
-        if (!pack.isPackInstalled) {
-            [pack downloadOfflinePackWithProgress:nil completion:^(BOOL success, NSString *message) {
-                [MVIComposerBridge showToast:message];
-            }];
-        } else {
-            MVIConfig *cfg = [MVIConfig shared];
-            cfg.preferOnDevice = !cfg.preferOnDevice;
-            [MVIComposerBridge showToast:(cfg.preferOnDevice ? @"Chế độ Offline: BẬT" : @"Chế độ Offline: TẮT")];
-        }
-        return;
+    if (!topVC) return;
+
+    MVISettingsViewController *settingsVC = [[MVISettingsViewController alloc] init];
+    __weak typeof(self) weakSelf = self;
+    settingsVC.onConfigChanged = ^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        [self refreshControlsFromConfigAnimated:NO];
+    };
+    settingsVC.onRequestWhisperConfig = ^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (self) [self presentWhisperConfigAlert];
+    };
+    settingsVC.onRequestGuide = ^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (self) [self presentGuideAlert];
+    };
+
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:settingsVC];
+    if (@available(iOS 13.0, *)) {
+        nav.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     }
-
-    MVIConfig *cfg = [MVIConfig shared];
-    MVIOfflinePackManager *pack = [MVIOfflinePackManager shared];
-    BOOL appleOffVI = [pack isAppleOnDeviceSupportedForLanguage:MVILanguageVI];
-    NSString *packStatus = pack.isPackInstalled
-        ? [NSString stringWithFormat:@"Đã tải (%lu mục)", (unsigned long)pack.entryCount]
-        : @"Chưa tải";
-
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Cài đặt giọng nói"
-                                                                   message:[NSString stringWithFormat:@"Gói từ điển Offline: %@\nApple On-Device (VI): %@\nThói quen đã học: %lu câu\nTự chèn: %@ · Ẩn phím: %@",
-                                                                            packStatus,
-                                                                            appleOffVI ? @"Sẵn sàng" : @"Chưa có",
-                                                                            (unsigned long)[[MVIHabitMemory shared] learnedPhraseCount],
-                                                                            cfg.autoInsertOnStop ? @"BẬT" : @"TẮT",
-                                                                            cfg.autoHideKeyboard ? @"BẬT" : @"TẮT"]
-                                                            preferredStyle:UIAlertControllerStyleActionSheet];
-
-    [sheet addAction:[UIAlertAction actionWithTitle:(pack.isPackInstalled ? @"Cập nhật gói Offline (VI/EN)" : @"Tải gói Offline (VI/EN)")
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction *a) {
-        [MVIComposerBridge showToast:@"Đang tải gói Offline..."];
-        [pack downloadOfflinePackWithProgress:nil completion:^(BOOL success, NSString *message) {
-            [MVIComposerBridge showToast:message];
-        }];
-    }]];
-
-    [sheet addAction:[UIAlertAction actionWithTitle:(cfg.autoHideKeyboard ? @"Tắt tự ẩn bàn phím khi ghi âm" : @"Bật tự ẩn bàn phím khi ghi âm")
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction *a) {
-        cfg.autoHideKeyboard = !cfg.autoHideKeyboard;
-    }]];
-
-    [sheet addAction:[UIAlertAction actionWithTitle:(cfg.habitMemoryEnabled ? @"Tắt gợi nhớ thói quen câu từ" : @"Bật gợi nhớ thói quen câu từ")
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction *a) {
-        cfg.habitMemoryEnabled = !cfg.habitMemoryEnabled;
-        [self reloadHabitChips];
-        [self setNeedsLayout];
-    }]];
-
-    [sheet addAction:[UIAlertAction actionWithTitle:(cfg.autoInsertOnStop ? @"Tắt tự động chèn khi dừng" : @"Bật tự động chèn khi dừng")
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction *a) {
-        cfg.autoInsertOnStop = !cfg.autoInsertOnStop;
-    }]];
-
-    [sheet addAction:[UIAlertAction actionWithTitle:(cfg.preferOnDevice ? @"Tắt ưu tiên Apple Offline" : @"Bật ưu tiên Apple Offline 100%")
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction *a) {
-        cfg.preferOnDevice = !cfg.preferOnDevice;
-    }]];
-
-    [sheet addAction:[UIAlertAction actionWithTitle:@"Cấu hình Whisper / Groq API (tùy chọn)"
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction *a) {
-        [self presentWhisperConfigAlert];
-    }]];
-
-    [sheet addAction:[UIAlertAction actionWithTitle:@"Xóa lịch sử thói quen đã học"
-                                              style:UIAlertActionStyleDestructive
-                                            handler:^(UIAlertAction *a) {
-        [[MVIHabitMemory shared] clearAllHabits];
-        [self reloadHabitChips];
-        [MVIComposerBridge showToast:@"Đã xóa dữ liệu thói quen"];
-    }]];
-
-    [sheet addAction:[UIAlertAction actionWithTitle:@"Hướng dẫn dấu câu giọng nói"
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction *a) {
-        [self presentGuideAlert];
-    }]];
-
-    [sheet addAction:[UIAlertAction actionWithTitle:@"Đóng" style:UIAlertActionStyleCancel handler:nil]];
-    if (sheet.popoverPresentationController) {
-        sheet.popoverPresentationController.sourceView = self.settingsButton;
-        sheet.popoverPresentationController.sourceRect = self.settingsButton.bounds;
-    }
-    [topVC presentViewController:sheet animated:YES completion:nil];
+    [topVC presentViewController:nav animated:YES completion:nil];
 }
 
 - (void)presentWhisperConfigAlert {

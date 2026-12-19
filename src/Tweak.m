@@ -21,10 +21,10 @@ static void MVIPositionButtonAboveKeyboard(UIWindow *win, CGRect kbEndFrame) {
     }
 }
 
-static void MVIHandleKeyboardShowNotification(NSNotification *note) {
+static void MVIHandleKeyboardShowNotification(NSNotification *note, BOOL strictFrameCheck) {
     CGRect kbFrame = [note.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
     CGFloat screenH = UIScreen.mainScreen.bounds.size.height;
-    if (kbFrame.size.height < 80.0 || kbFrame.origin.y >= screenH - 30.0) {
+    if (strictFrameCheck && (kbFrame.size.height < 80.0 || kbFrame.origin.y >= screenH - 30.0)) {
         return;
     }
     UIWindow *win = [MVIComposerBridge activeHostWindow];
@@ -42,27 +42,32 @@ static void MVIInstallKeyboardObservers(void) {
                     object:nil
                      queue:[NSOperationQueue mainQueue]
                 usingBlock:^(NSNotification *note) {
-        MVIHandleKeyboardShowNotification(note);
+        MVIHandleKeyboardShowNotification(note, NO);
     }];
 
     [nc addObserverForName:UIKeyboardDidShowNotification
                     object:nil
                      queue:[NSOperationQueue mainQueue]
                 usingBlock:^(NSNotification *note) {
-        MVIHandleKeyboardShowNotification(note);
+        MVIHandleKeyboardShowNotification(note, NO);
     }];
 
     [nc addObserverForName:UIKeyboardDidChangeFrameNotification
                     object:nil
                      queue:[NSOperationQueue mainQueue]
                 usingBlock:^(NSNotification *note) {
-        MVIHandleKeyboardShowNotification(note);
+        MVIHandleKeyboardShowNotification(note, YES);
     }];
 
     [nc addObserverForName:UIKeyboardWillHideNotification
                     object:nil
                      queue:[NSOperationQueue mainQueue]
                 usingBlock:^(NSNotification *note) {
+        CGRect kbFrame = [note.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
+        CGFloat screenH = UIScreen.mainScreen.bounds.size.height;
+        if (!CGRectIsEmpty(kbFrame) && kbFrame.origin.y < screenH - 20.0 && kbFrame.size.height > 40.0) {
+            return;
+        }
         MVIFloatingButton *btn = [MVIFloatingButton shared];
         btn.keyboardVisible = NO;
         if (btn.superview) {
@@ -84,7 +89,6 @@ static void MVIInstallKeyboardObservers(void) {
 
 __attribute__((constructor))
 static void MVITweakInit(void) {
-    // Never load inside keyboard extensions (.appex) or system daemons so LabanKey stays 100% untouched.
     if ([MVIComposerBridge isAppExtension]) {
         return;
     }
