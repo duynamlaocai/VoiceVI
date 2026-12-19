@@ -202,14 +202,56 @@ typedef NS_ENUM(NSInteger, MVIActionRow) {
             break;
         }
         case MVIActionRowClearHabits: {
-            [[MVIHabitMemory shared] clearAllHabits];
-            [self.tableView reloadData];
-            [MVIComposerBridge showToast:@"Đã xóa dữ liệu thói quen"];
+            [self presentClearHabitsConfirmation];
             break;
         }
         default:
             break;
     }
+}
+
+- (void)presentClearHabitsConfirmation {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Xóa lịch sử thói quen"
+                                                                   message:@"Điều khoản xác nhận:\n• Toàn bộ cụm từ & thói quen viết hoa đã học sẽ bị xóa vĩnh viễn và không thể khôi phục.\n• Hãy tích xác nhận bên dưới trước khi bấm OK."
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+
+    UIAlertAction *okAction = [UIAlertAction actionWithTitle:@"OK (Xóa)"
+                                                       style:UIAlertActionStyleDestructive
+                                                     handler:^(UIAlertAction *a) {
+        [[MVIHabitMemory shared] clearAllHabits];
+        [self.tableView reloadData];
+        [MVIComposerBridge showToast:@"Đã xóa dữ liệu thói quen"];
+    }];
+    okAction.enabled = NO;
+
+    __block BOOL agreed = NO;
+    UIAlertAction *checkAction = [UIAlertAction actionWithTitle:@"☐ Tôi đã đọc và đồng ý điều khoản"
+                                                          style:UIAlertActionStyleDefault
+                                                        handler:nil];
+    // Use a custom button inside the alert's contentViewController for live checkbox toggling without closing the alert.
+    UIViewController *boxVC = [[UIViewController alloc] init];
+    boxVC.preferredContentSize = CGSizeMake(260, 44);
+    UIButton *chk = [UIButton buttonWithType:UIButtonTypeSystem];
+    chk.frame = CGRectMake(8, 4, 244, 36);
+    chk.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+    chk.titleLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightMedium];
+    chk.titleLabel.numberOfLines = 2;
+    [chk setTitle:@"☐ Tôi đã đọc và đồng ý điều khoản" forState:UIControlStateNormal];
+    [chk setTitleColor:UIColor.systemBlueColor forState:UIControlStateNormal];
+    [chk addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
+        agreed = !agreed;
+        okAction.enabled = agreed;
+        [chk setTitle:(agreed ? @"☑ Tôi đã đọc và đồng ý điều khoản" : @"☐ Tôi đã đọc và đồng ý điều khoản")
+             forState:UIControlStateNormal];
+        [chk setTitleColor:(agreed ? UIColor.systemGreenColor : UIColor.systemBlueColor) forState:UIControlStateNormal];
+    }] forControlEvents:UIControlEventTouchUpInside];
+    [boxVC.view addSubview:chk];
+    [alert setValue:boxVC forKey:@"contentViewController"];
+    (void)checkAction;
+
+    [alert addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:okAction];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 @end

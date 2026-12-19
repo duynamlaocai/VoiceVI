@@ -1,6 +1,7 @@
 #import "MVIVoicePanel.h"
 #import "MVIConfig.h"
 #import "MVIComposerBridge.h"
+#import "MVIFloatingButton.h"
 #import "MVIIconView.h"
 #import "MVISpeechEngine.h"
 #import "MVIOfflinePackManager.h"
@@ -99,10 +100,9 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     self.sheetView.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.09].CGColor;
     [self addSubview:self.sheetView];
 
-    // Drag handle
+    // Drag handle (hidden)
     self.handleView = [[UIView alloc] init];
-    self.handleView.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.25];
-    self.handleView.layer.cornerRadius = 2.5;
+    self.handleView.hidden = YES;
     [self.sheetView addSubview:self.handleView];
 
     UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleSheetPan:)];
@@ -180,6 +180,7 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     [self.transcriptContainer addSubview:self.placeholderLabel];
 
     self.clearButton = [self makeMiniActionButton:@"Xóa" color:[UIColor colorWithWhite:0.70 alpha:1.0] action:@selector(didTapClear)];
+    self.clearButton.hidden = YES;
     self.btnCopy = [self makeMiniActionButton:@"Sao chép" color:[UIColor colorWithWhite:0.86 alpha:1.0] action:@selector(didTapCopy)];
     self.btnCopy.hidden = YES;
     self.insertButton = [self makeMiniActionButton:@"Chèn vào chat" color:MVIColorHex(0x3B9EFF, 1.0) action:@selector(didTapInsert)];
@@ -349,12 +350,10 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
         return;
     }
 
-    self.handleView.hidden = NO;
-    // Handle
-    self.handleView.frame = CGRectMake((w - 38) * 0.5, 9, 38, 5);
+    self.handleView.hidden = YES;
 
-    // Top row
-    CGFloat topY = 24.0;
+    // Top row pushed up near top edge
+    CGFloat topY = 12.0;
     self.langVIButton.frame = CGRectMake(16, topY, 44, 28);
     self.langENButton.frame = CGRectMake(66, topY, 44, 28);
     self.smartPunctButton.frame = CGRectMake(116, topY, 94, 28);
@@ -369,11 +368,11 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     self.habitScrollView.hidden = YES;
     self.habitScrollView.frame = CGRectZero;
 
-    // Transcript box stays tall and steady at y = 66
-    CGFloat boxY = 66.0;
-    CGFloat boxH = 150.0;
+    // Transcript box expanded upward (48 -> 216 = 168pt tall)
+    CGFloat boxY = 48.0;
+    CGFloat boxH = 168.0;
     self.transcriptContainer.frame = CGRectMake(16, boxY, w - 32, boxH);
-    self.transcriptScrollView.frame = CGRectMake(0, 0, self.transcriptContainer.bounds.size.width, MAX(20.0, boxH - 32.0));
+    self.transcriptScrollView.frame = CGRectMake(0, 0, self.transcriptContainer.bounds.size.width, MAX(20.0, boxH - 8.0));
     [self layoutTranscriptLabel];
 
     CGFloat btnY = boxH - 30.0;
@@ -636,6 +635,7 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 
 - (void)didTapVI {
     [MVIConfig shared].language = MVILanguageVI;
+    [[MVIFloatingButton shared] refreshBadge];
     [self.haptic impactOccurred];
     [self refreshControlsFromConfigAnimated:NO];
     [MVIComposerBridge showToast:@"Ngôn ngữ: Tiếng Việt (vi-VN)"];
@@ -643,6 +643,7 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 
 - (void)didTapEN {
     [MVIConfig shared].language = MVILanguageEN;
+    [[MVIFloatingButton shared] refreshBadge];
     [self.haptic impactOccurred];
     [self refreshControlsFromConfigAnimated:NO];
     [MVIComposerBridge showToast:@"Language: English (en-US)"];
@@ -723,17 +724,26 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 
 - (void)didTapShareAudio {
     NSURL *url = self.engine.lastAudioFileURL;
-    if (!url || ![[NSFileManager defaultManager] fileExistsAtPath:url.path]) return;
+    if (!url || ![[NSFileManager defaultManager] fileExistsAtPath:url.path]) {
+        [MVIComposerBridge showToast:@"Chưa có bản ghi âm để gửi"];
+        return;
+    }
 
     UIViewController *topVC = [MVIComposerBridge topViewController];
     if (!topVC) return;
 
     UIActivityViewController *share = [[UIActivityViewController alloc] initWithActivityItems:@[url]
                                                                         applicationActivities:nil];
+    __weak typeof(self) weakSelf = self;
+    share.completionWithItemsHandler = ^(UIActivityType activityType, BOOL completed, NSArray *returnedItems, NSError *activityError) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (self) self.hidden = NO;
+    };
     if (share.popoverPresentationController) {
-        share.popoverPresentationController.sourceView = self.shareAudioButton;
-        share.popoverPresentationController.sourceRect = self.shareAudioButton.bounds;
+        share.popoverPresentationController.sourceView = topVC.view;
+        share.popoverPresentationController.sourceRect = CGRectMake(topVC.view.bounds.size.width * 0.5, topVC.view.bounds.size.height - 80, 1, 1);
     }
+    self.hidden = YES;
     [topVC presentViewController:share animated:YES completion:nil];
 }
 

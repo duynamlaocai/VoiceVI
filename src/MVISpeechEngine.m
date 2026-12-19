@@ -18,6 +18,7 @@
 @property (nonatomic, strong) AVAudioRecorder *audioRecorder;
 @property (nonatomic, strong) AVAudioPlayer *audioPlayer;
 @property (nonatomic, strong) NSTimer *meterTimer;
+@property (nonatomic, copy, nullable) void (^playbackCompletion)(BOOL playing);
 @property (nonatomic, assign) NSTimeInterval sessionStartTime;
 @property (nonatomic, copy) NSString *latestFormattedText;
 @property (nonatomic, assign) BOOL usingWhisperFallback;
@@ -86,9 +87,11 @@
     AVAudioSessionCategoryOptions opts = AVAudioSessionCategoryOptionDefaultToSpeaker |
                                          AVAudioSessionCategoryOptionAllowBluetooth;
     [session setCategory:AVAudioSessionCategoryPlayAndRecord
-                    mode:AVAudioSessionModeMeasurement
+                    mode:AVAudioSessionModeDefault
                  options:opts
                    error:error];
+    if (error && *error) return;
+    [session overrideOutputAudioPort:AVAudioSessionPortOverrideSpeaker error:nil];
     if (error && *error) return;
     [session setActive:YES withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:error];
 }
@@ -659,12 +662,16 @@ forHTTPHeaderField:@"Content-Type"];
         [self.audioPlayer stop];
         self.audioPlayer = nil;
     }
+    if (self.playbackCompletion) {
+        void (^cb)(BOOL) = self.playbackCompletion;
+        self.playbackCompletion = nil;
+        cb(NO);
+    }
 }
 
 - (void)togglePlaybackLastAudioWithCompletion:(void (^_Nullable)(BOOL playing))completion {
     if (self.audioPlayer && self.audioPlayer.isPlaying) {
         [self stopPlaybackIfNeeded];
-        if (completion) completion(NO);
         return;
     }
     if (!self.lastAudioFileURL || ![[NSFileManager defaultManager] fileExistsAtPath:self.lastAudioFileURL.path]) {
@@ -673,14 +680,21 @@ forHTTPHeaderField:@"Content-Type"];
     }
     NSError *err = nil;
     AVAudioSession *session = [AVAudioSession sharedInstance];
-    [session setCategory:AVAudioSessionCategoryPlayback error:nil];
+    [session setCategory:AVAudioSessionCategoryPlayback
+                    mode:AVAudioSessionModeDefault
+                 options:AVAudioSessionCategoryOptionDefaultToSpeaker
+                   error:nil];
+    [session overrideOutputAudioPort:AVAudioSessionPortOverrideSpeaker error:nil];
     [session setActive:YES error:nil];
     self.audioPlayer = [[AVAudioPlayer alloc] initWithContentsOfURL:self.lastAudioFileURL error:&err];
     if (err || !self.audioPlayer) {
         if (completion) completion(NO);
         return;
     }
+    self.playbackCompletion = completion;
     self.audioPlayer.delegate = self;
+    self.audioPlayer.volume = 1.0f;
+    [self.audioPlayer prepareToPlay];
     [self.audioPlayer play];
     if (completion) completion(YES);
 }
@@ -688,6 +702,13 @@ forHTTPHeaderField:@"Content-Type"];
 - (void)audioPlayerDidFinishPlaying:(AVAudioPlayer *)player successfully:(BOOL)flag {
     self.audioPlayer = nil;
     [self deactivateAudioSession];
+    if (self.playbackCompletion) {
+        void (^cb)(BOOL) = self.playbackCompletion;
+        self.playbackCompletion = nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            cb(NO);
+        });
+    }
 }
 
 @end

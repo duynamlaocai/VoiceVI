@@ -77,7 +77,16 @@ static const CGFloat kButtonSize = 48.0;
 }
 
 - (void)refreshBadge {
-    self.langBadge.text = ([MVIConfig shared].language == MVILanguageEN) ? @"EN" : @"VI";
+    BOOL isEN = ([MVIConfig shared].language == MVILanguageEN);
+    self.langBadge.text = isEN ? @"EN" : @"VI";
+    UIColor *accent = isEN
+        ? [UIColor colorWithRed:0.49 green:0.23 blue:0.93 alpha:1.0]
+        : [UIColor colorWithRed:0.04 green:0.49 blue:1.0 alpha:1.0];
+    self.layer.borderColor = [accent colorWithAlphaComponent:0.80].CGColor;
+    self.iconView.tintColorOverride = isEN
+        ? [UIColor colorWithRed:0.65 green:0.42 blue:1.0 alpha:1.0]
+        : [UIColor colorWithRed:0.08 green:0.53 blue:1.0 alpha:1.0];
+    self.langBadge.backgroundColor = accent;
 }
 
 - (void)attachToWindowIfNeeded:(UIWindow *)window {
