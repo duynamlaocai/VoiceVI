@@ -26,6 +26,14 @@
 
 @implementation MVISpeechEngine
 
++ (NSString *)hostAppName {
+    NSBundle *b = [NSBundle mainBundle];
+    NSString *name = [b objectForInfoDictionaryKey:@"CFBundleDisplayName"]
+                  ?: [b objectForInfoDictionaryKey:@"CFBundleName"]
+                  ?: @"ứng dụng này";
+    return [name isKindOfClass:[NSString class]] ? name : @"ứng dụng này";
+}
+
 + (BOOL)hasSpeechRecognitionUsageDescription {
     id val = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"NSSpeechRecognitionUsageDescription"];
     return [val isKindOfClass:[NSString class]] && ((NSString *)val).length > 0;
@@ -141,8 +149,14 @@
     [self ensureMicrophonePermission:^(BOOL micGranted) {
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) return;
+        if (![MVISpeechEngine hasMicrophoneUsageDescription]) {
+            [self emitError:[NSString stringWithFormat:@"%@ không hỗ trợ quyền Micro trong hệ thống (thiếu NSMicrophoneUsageDescription). Hãy mở VoiceVI trong Messenger, Zalo, Telegram hoặc Ghi chú.", [MVISpeechEngine hostAppName]]
+             needsPlistHelp:NO];
+            return;
+        }
         if (!micGranted) {
-            [self emitError:@"Chưa được cấp quyền Micro. Vào Cài đặt → Messenger → bật Micro." needsPlistHelp:NO];
+            [self emitError:[NSString stringWithFormat:@"Chưa cấp quyền Micro cho %@. Vào Cài đặt → %@ → bật Micro.", [MVISpeechEngine hostAppName], [MVISpeechEngine hostAppName]]
+             needsPlistHelp:NO];
             return;
         }
 
@@ -152,7 +166,7 @@
                 self.usingWhisperFallback = YES;
                 [self beginAudioRecorderInternalForWhisper:YES];
             } else {
-                [self emitError:@"Messenger thiếu khóa NSSpeechRecognitionUsageDescription trong Info.plist.\n• Thêm khóa này (dùng scripts/patch_info_plist.sh) để dùng Apple Speech miễn phí, HOẶC\n• Nhập API Key Whisper/Groq trong Cài đặt (nút bánh răng)."
+                [self emitError:[NSString stringWithFormat:@"%@ thiếu quyền Nhận dạng giọng nói (NSSpeechRecognitionUsageDescription).\n• Dùng trong app có sẵn quyền này (Messenger, Ghi chú, Safari...), HOẶC\n• Nhập API Key Whisper/Groq trong Cài đặt (nút bánh răng).", [MVISpeechEngine hostAppName]]
                  needsPlistHelp:YES];
             }
             return;
@@ -167,13 +181,13 @@
                     if (authStatus == SFSpeechRecognizerAuthorizationStatusAuthorized) {
                         [self beginAppleSpeechDictation];
                     } else {
-                        [self emitError:@"Chưa cấp quyền Nhận dạng giọng nói. Vào Cài đặt → Messenger → bật Nhận dạng giọng nói."
+                        [self emitError:[NSString stringWithFormat:@"Chưa cấp quyền Nhận dạng giọng nói cho %@. Vào Cài đặt → %@ → bật Nhận dạng giọng nói.", [MVISpeechEngine hostAppName], [MVISpeechEngine hostAppName]]
                          needsPlistHelp:NO];
                     }
                 });
             }];
         } else {
-            [self emitError:@"Quyền Nhận dạng giọng nói đang tắt. Vào Cài đặt → Messenger để bật lại."
+            [self emitError:[NSString stringWithFormat:@"Quyền Nhận dạng giọng nói của %@ đang tắt. Vào Cài đặt → %@ để bật lại.", [MVISpeechEngine hostAppName], [MVISpeechEngine hostAppName]]
              needsPlistHelp:NO];
         }
     }];
@@ -376,8 +390,14 @@
     [self ensureMicrophonePermission:^(BOOL micGranted) {
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) return;
+        if (![MVISpeechEngine hasMicrophoneUsageDescription]) {
+            [self emitError:[NSString stringWithFormat:@"%@ không hỗ trợ quyền Micro trong hệ thống (thiếu NSMicrophoneUsageDescription). Hãy mở VoiceVI trong Messenger, Zalo, Telegram hoặc Ghi chú.", [MVISpeechEngine hostAppName]]
+             needsPlistHelp:NO];
+            return;
+        }
         if (!micGranted) {
-            [self emitError:@"Chưa được cấp quyền Micro. Vào Cài đặt → Messenger → bật Micro." needsPlistHelp:NO];
+            [self emitError:[NSString stringWithFormat:@"Chưa cấp quyền Micro cho %@. Vào Cài đặt → %@ → bật Micro.", [MVISpeechEngine hostAppName], [MVISpeechEngine hostAppName]]
+             needsPlistHelp:NO];
             return;
         }
         [self beginAudioRecorderInternalForWhisper:NO];

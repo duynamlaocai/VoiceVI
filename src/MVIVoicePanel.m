@@ -603,6 +603,7 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     [self.smartPunctButton setTitleColor:(cfg.smartPausePunctuation ? MVIColorHex(0x6EE7A7, 1.0) : [UIColor colorWithWhite:0.65 alpha:1.0]) forState:UIControlStateNormal];
 
     self.micIcon.showTextBadge = isText;
+    self.habitScrollView.hidden = !(cfg.habitMemoryEnabled && isText);
     self.transcriptContainer.hidden = !isText;
     self.audioActionRow.hidden = isText;
 
@@ -888,7 +889,7 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     MVIConfig *cfg = [MVIConfig shared];
 
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Whisper / Groq API"
-                                                                   message:@"Dùng làm phương án dự phòng nếu Messenger thiếu khóa NSSpeechRecognitionUsageDescription trong Info.plist."
+                                                                   message:@"Dùng làm phương án dự phòng nếu ứng dụng đang mở thiếu quyền Nhận dạng giọng nói của Apple."
                                                             preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *tf) {
         tf.placeholder = @"Endpoint URL";
@@ -993,9 +994,17 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
         [MVIComposerBridge showToast:message];
         return;
     }
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"MessengerVoiceVI"
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"VoiceVI"
                                                                    message:message
                                                             preferredStyle:UIAlertControllerStyleAlert];
+    if ([message containsString:@"Cài đặt"] && ![MVIComposerBridge isAppExtension]) {
+        [alert addAction:[UIAlertAction actionWithTitle:@"Mở Cài đặt"
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction *a) {
+            NSURL *url = [NSURL URLWithString:UIApplicationOpenSettingsURLString];
+            if (url) [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
+        }]];
+    }
     if (needsPlistHelp) {
         [alert addAction:[UIAlertAction actionWithTitle:@"Nhập Whisper API"
                                                   style:UIAlertActionStyleDefault
