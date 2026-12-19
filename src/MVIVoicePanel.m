@@ -914,25 +914,78 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 - (void)presentWhisperConfigAlert {
     UIViewController *topVC = [MVIComposerBridge topViewController];
     if (!topVC) return;
+
+    UIAlertController *picker = [UIAlertController alertControllerWithTitle:@"Chọn dịch vụ nhận dạng giọng nói"
+                                                                    message:@"Chọn nhà cung cấp rồi nhập API Key tương ứng:"
+                                                             preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    [picker addAction:[UIAlertAction actionWithTitle:@"Google Gemini (gemini-2.5-flash)"
+                                               style:UIAlertActionStyleDefault
+                                             handler:^(UIAlertAction *a) {
+        [weakSelf presentSTTFieldsWithTitle:@"Google Gemini STT"
+                                   endpoint:@"https://generativelanguage.googleapis.com/v1beta/models"
+                                      model:@"gemini-2.5-flash"
+                                keyHint:@"Dán Gemini API Key (AIza...) từ aistudio.google.com/apikey"];
+    }]];
+    [picker addAction:[UIAlertAction actionWithTitle:@"Groq Whisper (whisper-large-v3 · Chuẩn)"
+                                               style:UIAlertActionStyleDefault
+                                             handler:^(UIAlertAction *a) {
+        [weakSelf presentSTTFieldsWithTitle:@"Groq Whisper Large v3"
+                                   endpoint:@"https://api.groq.com/openai/v1/audio/transcriptions"
+                                      model:@"whisper-large-v3"
+                                    keyHint:@"Dán Groq API Key (gsk_...) từ console.groq.com/keys"];
+    }]];
+    [picker addAction:[UIAlertAction actionWithTitle:@"Groq Whisper (whisper-large-v3-turbo · Nhanh)"
+                                               style:UIAlertActionStyleDefault
+                                             handler:^(UIAlertAction *a) {
+        [weakSelf presentSTTFieldsWithTitle:@"Groq Whisper v3 Turbo"
+                                   endpoint:@"https://api.groq.com/openai/v1/audio/transcriptions"
+                                      model:@"whisper-large-v3-turbo"
+                                    keyHint:@"Dán Groq API Key (gsk_...) từ console.groq.com/keys"];
+    }]];
+    [picker addAction:[UIAlertAction actionWithTitle:@"Tùy chỉnh Endpoint / Model khác"
+                                               style:UIAlertActionStyleDefault
+                                             handler:^(UIAlertAction *a) {
+        MVIConfig *cfg = [MVIConfig shared];
+        [weakSelf presentSTTFieldsWithTitle:@"Tùy chỉnh STT API"
+                                   endpoint:cfg.sttEndpointURL
+                                      model:cfg.sttModel
+                                    keyHint:@"Nhập Endpoint, Model và API Key"];
+    }]];
+    [picker addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
+
+    if (picker.popoverPresentationController) {
+        picker.popoverPresentationController.sourceView = topVC.view;
+        picker.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(topVC.view.bounds), CGRectGetMidY(topVC.view.bounds), 1, 1);
+    }
+    [topVC presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)presentSTTFieldsWithTitle:(NSString *)title
+                         endpoint:(NSString *)presetEndpoint
+                            model:(NSString *)presetModel
+                          keyHint:(NSString *)hint {
+    UIViewController *topVC = [MVIComposerBridge topViewController];
+    if (!topVC) return;
     MVIConfig *cfg = [MVIConfig shared];
 
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Gemini / Groq / Whisper API"
-                                                                   message:@"• Gemini (free tại aistudio.google.com/apikey): chỉ cần dán Key AIza... (tự dùng gemini-2.5-flash)\n• Groq (free tại console.groq.com/keys): dán Key gsk_..."
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
+                                                                   message:hint
                                                             preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *tf) {
-        tf.placeholder = @"Endpoint URL (tự nhận khi dán AIza...)";
-        tf.text = cfg.sttEndpointURL;
+        tf.placeholder = @"Endpoint URL";
+        tf.text = presetEndpoint ?: @"";
         tf.autocorrectionType = UITextAutocorrectionTypeNo;
         tf.autocapitalizationType = UITextAutocapitalizationTypeNone;
     }];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *tf) {
-        tf.placeholder = @"Model (vd: gemini-2.5-flash / whisper-large-v3)";
-        tf.text = cfg.sttModel;
+        tf.placeholder = @"Model";
+        tf.text = presetModel ?: @"";
         tf.autocorrectionType = UITextAutocorrectionTypeNo;
         tf.autocapitalizationType = UITextAutocapitalizationTypeNone;
     }];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *tf) {
-        tf.placeholder = @"API Key (AIza... hoặc gsk_...)";
+        tf.placeholder = @"API Key";
         tf.text = cfg.sttApiKey;
         tf.secureTextEntry = YES;
         tf.autocorrectionType = UITextAutocorrectionTypeNo;
@@ -940,30 +993,10 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 
     [alert addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
     [alert addAction:[UIAlertAction actionWithTitle:@"Lưu" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-        NSString *ep = [alert.textFields[0].text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
-        NSString *md = [alert.textFields[1].text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
-        NSString *key = [alert.textFields[2].text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
-
-        if ([key hasPrefix:@"AIza"]) {
-            if (md.length == 0 || [md.lowercaseString containsString:@"whisper"]) {
-                md = @"gemini-2.5-flash";
-            }
-            if (ep.length == 0 || [ep containsString:@"groq.com"]) {
-                ep = @"https://generativelanguage.googleapis.com/v1beta/models";
-            }
-        } else if ([key hasPrefix:@"gsk_"]) {
-            if (md.length == 0 || [md.lowercaseString containsString:@"gemini"]) {
-                md = @"whisper-large-v3-turbo";
-            }
-            if (ep.length == 0 || [ep containsString:@"googleapis.com"]) {
-                ep = @"https://api.groq.com/openai/v1/audio/transcriptions";
-            }
-        }
-
-        cfg.sttEndpointURL = ep;
-        cfg.sttModel = md;
-        cfg.sttApiKey = key;
-        [MVIComposerBridge showToast:([key hasPrefix:@"AIza"] ? @"Đã lưu Gemini STT API" : @"Đã lưu cấu hình STT API")];
+        cfg.sttEndpointURL = [alert.textFields[0].text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
+        cfg.sttModel = [alert.textFields[1].text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
+        cfg.sttApiKey = [alert.textFields[2].text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
+        [MVIComposerBridge showToast:[NSString stringWithFormat:@"Đã lưu %@", cfg.sttModel.length > 0 ? cfg.sttModel : @"STT API"]];
     }]];
     [topVC presentViewController:alert animated:YES completion:nil];
 }
