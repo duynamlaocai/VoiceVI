@@ -7,8 +7,9 @@
 #import "MVIOfflinePackManager.h"
 #import "MVIHabitMemory.h"
 #import "MVISettingsViewController.h"
+#import "MVIWaveformView.h"
 
-@interface MVIVoicePanel () <MVISpeechEngineDelegate>
+@interface MVIVoicePanel () <MVISpeechEngineDelegate, UIGestureRecognizerDelegate>
 
 @property (nonatomic, strong) MVISpeechEngine *engine;
 
@@ -37,8 +38,10 @@
 
 @property (nonatomic, strong) UIView *audioActionRow;
 @property (nonatomic, strong) UIButton *playAudioButton;
+@property (nonatomic, strong) UIButton *sendAudioButton;
 @property (nonatomic, strong) UIButton *shareAudioButton;
 
+@property (nonatomic, strong) MVIWaveformView *waveformView;
 @property (nonatomic, strong) UIView *pulseRingView;
 @property (nonatomic, strong) UIButton *micButton;
 @property (nonatomic, strong) MVIIconView *micIcon;
@@ -106,6 +109,9 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     [self.sheetView addSubview:self.handleView];
 
     UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleSheetPan:)];
+    pan.cancelsTouchesInView = NO;
+    pan.delaysTouchesBegan = NO;
+    pan.delegate = self;
     [self.sheetView addGestureRecognizer:pan];
 
     // Top control pills: VI | EN | Dấu | Gear | Close
@@ -195,13 +201,28 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     [self.sheetView addSubview:self.audioActionRow];
 
     self.playAudioButton = [self makePillButton:@"Nghe lại" action:@selector(didTapPlayAudio)];
-    self.shareAudioButton = [self makePillButton:@"Gửi / Chia sẻ file .m4a" action:@selector(didTapShareAudio)];
+    self.sendAudioButton = [self makePillButton:@"Gửi ngay" action:@selector(didTapSendAudioNow)];
+    self.sendAudioButton.backgroundColor = MVIColorHex(0x0A7CFF, 1.0);
+    [self.sendAudioButton setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    self.shareAudioButton = [self makePillButton:@"Chia sẻ .m4a" action:@selector(didTapShareAudio)];
+    for (UIButton *b in @[self.playAudioButton, self.sendAudioButton, self.shareAudioButton]) {
+        b.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightSemibold];
+        b.titleLabel.adjustsFontSizeToFitWidth = YES;
+        b.titleLabel.minimumScaleFactor = 0.78;
+    }
     [self.audioActionRow addSubview:self.playAudioButton];
+    [self.audioActionRow addSubview:self.sendAudioButton];
     [self.audioActionRow addSubview:self.shareAudioButton];
+
+    // Wide reactive waveform behind the mic button
+    self.waveformView = [[MVIWaveformView alloc] initWithFrame:CGRectZero];
+    [self.sheetView addSubview:self.waveformView];
 
     // Pulsing ring + main blue mic button (tap OR press-and-hold)
     self.pulseRingView = [[UIView alloc] init];
-    self.pulseRingView.backgroundColor = MVIColorHex(0x0A84FF, 0.25);
+    self.pulseRingView.backgroundColor = MVIColorHex(0xFF4F6E, 0.24);
+    self.pulseRingView.layer.borderWidth = 1.8;
+    self.pulseRingView.layer.borderColor = MVIColorHex(0xFF9E3D, 0.75).CGColor;
     self.pulseRingView.userInteractionEnabled = NO;
     self.pulseRingView.alpha = 0.0;
     [self.sheetView addSubview:self.pulseRingView];
@@ -381,16 +402,19 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     self.btnCopy.frame = CGRectMake(CGRectGetMinX(self.insertButton.frame) - 74, btnY, 68, 24);
 
     self.audioActionRow.frame = CGRectMake(16, boxY + 26, w - 32, 40);
-    CGFloat halfW = (self.audioActionRow.bounds.size.width - 12) * 0.5;
-    self.playAudioButton.frame = CGRectMake(0, 0, halfW, 38);
+    CGFloat thirdW = (self.audioActionRow.bounds.size.width - 16.0) / 3.0;
+    self.playAudioButton.frame = CGRectMake(0, 0, thirdW, 38);
     self.playAudioButton.layer.cornerRadius = 19.0;
-    self.shareAudioButton.frame = CGRectMake(halfW + 12, 0, halfW, 38);
+    self.sendAudioButton.frame = CGRectMake(thirdW + 8.0, 0, thirdW, 38);
+    self.sendAudioButton.layer.cornerRadius = 19.0;
+    self.shareAudioButton.frame = CGRectMake((thirdW + 8.0) * 2.0, 0, thirdW, 38);
     self.shareAudioButton.layer.cornerRadius = 19.0;
 
     // Big blue mic button (use bounds+center so scale transform never distorts circle into oval)
     CGFloat micSize = 86.0;
     CGFloat micCenterX = w * 0.5;
     CGFloat micCenterY = 278.0;
+    self.waveformView.frame = CGRectMake(0, micCenterY - 46.0, w, 92.0);
     self.micButton.bounds = CGRectMake(0, 0, micSize, micSize);
     self.micButton.center = CGPointMake(micCenterX, micCenterY);
     self.micButton.layer.cornerRadius = micSize * 0.5;
@@ -613,6 +637,8 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
                      [[NSFileManager defaultManager] fileExistsAtPath:self.engine.lastAudioFileURL.path]);
     self.playAudioButton.enabled = hasAudio;
     self.playAudioButton.alpha = hasAudio ? 1.0 : 0.45;
+    self.sendAudioButton.enabled = hasAudio;
+    self.sendAudioButton.alpha = hasAudio ? 1.0 : 0.45;
     self.shareAudioButton.enabled = hasAudio;
     self.shareAudioButton.alpha = hasAudio ? 1.0 : 0.45;
 
@@ -722,6 +748,19 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     }];
 }
 
+- (void)didTapSendAudioNow {
+    NSURL *url = self.engine.lastAudioFileURL;
+    if (!url || ![[NSFileManager defaultManager] fileExistsAtPath:url.path]) {
+        [MVIComposerBridge showToast:@"Chưa có bản ghi âm để gửi"];
+        return;
+    }
+    NSData *audioData = [NSData dataWithContentsOfURL:url];
+    if (audioData.length > 0) {
+        [[UIPasteboard generalPasteboard] setData:audioData forPasteboardType:@"com.apple.m4a-audio"];
+    }
+    [self didTapShareAudio];
+}
+
 - (void)didTapShareAudio {
     NSURL *url = self.engine.lastAudioFileURL;
     if (!url || ![[NSFileManager defaultManager] fileExistsAtPath:url.path]) {
@@ -747,18 +786,26 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     [topVC presentViewController:share animated:YES completion:nil];
 }
 
+#pragma mark - UIGestureRecognizerDelegate
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch {
+    if ([touch.view isDescendantOfView:self.micButton]) {
+        return NO;
+    }
+    return YES;
+}
+
 #pragma mark - Mic Tap & Hold Logic
 
 - (void)micTouchDown {
     [self.haptic impactOccurred];
-    [UIView animateWithDuration:0.10 animations:^{
+    [UIView animateWithDuration:0.08 animations:^{
         self.micButton.transform = CGAffineTransformMakeScale(0.92, 0.92);
     }];
     self.pressDownTime = CACurrentMediaTime();
     self.holdThresholdReached = NO;
 
     if (self.engine.state != MVIStateIdle) {
-        // User tapped again to stop an active tap-mode session.
         self.isHoldSession = NO;
         [self.engine stop];
         return;
@@ -768,7 +815,7 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     [self startActiveMode];
 
     __weak typeof(self) weakSelf = self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.30 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.18 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) return;
         if (self.isHoldSession && self.micButton.isTracking) {
@@ -778,17 +825,15 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 }
 
 - (void)micTouchUp {
-    [UIView animateWithDuration:0.12 animations:^{
+    [UIView animateWithDuration:0.10 animations:^{
         self.micButton.transform = CGAffineTransformIdentity;
     }];
     if (!self.isHoldSession) return;
     CFTimeInterval elapsed = CACurrentMediaTime() - self.pressDownTime;
-    if (self.holdThresholdReached || elapsed >= 0.30) {
-        // Press-and-hold released: stop immediately.
+    if (self.holdThresholdReached || elapsed >= 0.18) {
         self.isHoldSession = NO;
         [self.engine stop];
     } else {
-        // Short tap: stay recording until next tap.
         self.isHoldSession = NO;
     }
 }
@@ -900,10 +945,11 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     BOOL active = (state == MVIStateListening || state == MVIStateRecordingAudio);
     self.timerLabel.hidden = !active;
     self.micIcon.isRecording = active;
+    self.waveformView.active = active;
 
     [UIView animateWithDuration:0.18 animations:^{
-        self.micButton.backgroundColor = active ? MVIColorHex(0xFF3B30, 1.0) : MVIColorHex(0x0A7CFF, 1.0);
-        self.micButton.layer.shadowColor = (active ? MVIColorHex(0xFF3B30, 1.0) : MVIColorHex(0x0A7CFF, 1.0)).CGColor;
+        self.micButton.backgroundColor = active ? MVIColorHex(0xFF3262, 1.0) : MVIColorHex(0x0A7CFF, 1.0);
+        self.micButton.layer.shadowColor = (active ? MVIColorHex(0xFF3262, 1.0) : MVIColorHex(0x0A7CFF, 1.0)).CGColor;
         self.pulseRingView.alpha = active ? 1.0 : 0.0;
         if (!active) {
             self.pulseRingView.transform = CGAffineTransformIdentity;
@@ -928,6 +974,7 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     int sec = (int)duration;
     self.timerLabel.text = [NSString stringWithFormat:@"%02d:%02d", sec / 60, sec % 60];
     self.micIcon.audioLevel = level;
+    self.waveformView.audioLevel = level;
     CGFloat scale = 1.0 + (CGFloat)level * 0.42;
     [UIView animateWithDuration:0.06 animations:^{
         self.pulseRingView.transform = CGAffineTransformMakeScale(scale, scale);

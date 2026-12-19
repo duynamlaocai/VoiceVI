@@ -226,6 +226,10 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
         NSString *wbR = @"(?=$|[\\s,.;:!?()\"\\n])";
 
         rules = @[
+            // Normalize misrecognized Vietnamese phrases
+            @[[NSString stringWithFormat:@"%@ơ\\s+đ[iị]t\\s+m[eẹ]%@", wbL, wbR], @"ơ đì mé"],
+            @[[NSString stringWithFormat:@"%@đ[iị]t\\s+m[eẹ]%@", wbL, wbR], @"đì mé"],
+
             @[[NSString stringWithFormat:@"%@dấu\\s+chấm\\s+hỏi%@", wbL, wbR], @"?"],
             @[[NSString stringWithFormat:@"%@chấm\\s+hỏi%@", wbL, wbR], @"?"],
             @[[NSString stringWithFormat:@"%@dấu\\s+hỏi\\s+chấm%@", wbL, wbR], @"?"],

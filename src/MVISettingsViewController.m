@@ -212,10 +212,10 @@ typedef NS_ENUM(NSInteger, MVIActionRow) {
 
 - (void)presentClearHabitsConfirmation {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Xóa lịch sử thói quen"
-                                                                   message:@"Điều khoản xác nhận:\n• Toàn bộ cụm từ & thói quen viết hoa đã học sẽ bị xóa vĩnh viễn và không thể khôi phục.\n• Hãy tích xác nhận bên dưới trước khi bấm OK."
+                                                                   message:@"Điều khoản xác nhận:\n• Toàn bộ cụm từ & thói quen viết hoa đã học sẽ bị xóa vĩnh viễn và không thể khôi phục.\n• Chạm trực tiếp vào ô vuông bên dưới và chờ 9 giây trước khi bấm OK."
                                                             preferredStyle:UIAlertControllerStyleAlert];
 
-    UIAlertAction *okAction = [UIAlertAction actionWithTitle:@"OK (Xóa)"
+    UIAlertAction *okAction = [UIAlertAction actionWithTitle:@"OK (9s)"
                                                        style:UIAlertActionStyleDestructive
                                                      handler:^(UIAlertAction *a) {
         [[MVIHabitMemory shared] clearAllHabits];
@@ -225,31 +225,70 @@ typedef NS_ENUM(NSInteger, MVIActionRow) {
     okAction.enabled = NO;
 
     __block BOOL agreed = NO;
-    UIAlertAction *checkAction = [UIAlertAction actionWithTitle:@"☐ Tôi đã đọc và đồng ý điều khoản"
-                                                          style:UIAlertActionStyleDefault
-                                                        handler:nil];
-    // Use a custom button inside the alert's contentViewController for live checkbox toggling without closing the alert.
-    UIViewController *boxVC = [[UIViewController alloc] init];
-    boxVC.preferredContentSize = CGSizeMake(260, 44);
-    UIButton *chk = [UIButton buttonWithType:UIButtonTypeSystem];
-    chk.frame = CGRectMake(8, 4, 244, 36);
-    chk.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-    chk.titleLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightMedium];
-    chk.titleLabel.numberOfLines = 2;
-    [chk setTitle:@"☐ Tôi đã đọc và đồng ý điều khoản" forState:UIControlStateNormal];
-    [chk setTitleColor:UIColor.systemBlueColor forState:UIControlStateNormal];
-    [chk addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
-        agreed = !agreed;
-        okAction.enabled = agreed;
-        [chk setTitle:(agreed ? @"☑ Tôi đã đọc và đồng ý điều khoản" : @"☐ Tôi đã đọc và đồng ý điều khoản")
-             forState:UIControlStateNormal];
-        [chk setTitleColor:(agreed ? UIColor.systemGreenColor : UIColor.systemBlueColor) forState:UIControlStateNormal];
-    }] forControlEvents:UIControlEventTouchUpInside];
-    [boxVC.view addSubview:chk];
-    [alert setValue:boxVC forKey:@"contentViewController"];
-    (void)checkAction;
+    __block NSInteger secondsLeft = 9;
+    __block NSTimer *countdownTimer = nil;
 
-    [alert addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
+    UIViewController *boxVC = [[UIViewController alloc] init];
+    boxVC.preferredContentSize = CGSizeMake(260, 52);
+
+    UIButton *chkBox = [UIButton buttonWithType:UIButtonTypeCustom];
+    chkBox.frame = CGRectMake(8, 8, 36, 36);
+    chkBox.layer.cornerRadius = 8.0;
+    chkBox.layer.borderWidth = 2.0;
+    chkBox.layer.borderColor = UIColor.systemBlueColor.CGColor;
+    chkBox.backgroundColor = UIColor.clearColor;
+    chkBox.titleLabel.font = [UIFont systemFontOfSize:22.0 weight:UIFontWeightBold];
+    [chkBox setTitle:@"" forState:UIControlStateNormal];
+    [chkBox setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    [boxVC.view addSubview:chkBox];
+
+    UILabel *termsLbl = [[UILabel alloc] initWithFrame:CGRectMake(52, 6, 200, 40)];
+    termsLbl.text = @"Tôi đã đọc và đồng ý điều khoản";
+    termsLbl.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightMedium];
+    termsLbl.textColor = UIColor.labelColor;
+    termsLbl.numberOfLines = 2;
+    termsLbl.userInteractionEnabled = NO;
+    [boxVC.view addSubview:termsLbl];
+
+    [chkBox addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
+        agreed = !agreed;
+        if (agreed) {
+            chkBox.backgroundColor = UIColor.systemGreenColor;
+            chkBox.layer.borderColor = UIColor.systemGreenColor.CGColor;
+            [chkBox setTitle:@"✓" forState:UIControlStateNormal];
+            secondsLeft = 9;
+            okAction.enabled = NO;
+            [okAction setValue:[NSString stringWithFormat:@"OK (%lds)", (long)secondsLeft] forKey:@"title"];
+            [countdownTimer invalidate];
+            countdownTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *t) {
+                secondsLeft--;
+                if (secondsLeft <= 0) {
+                    [t invalidate];
+                    countdownTimer = nil;
+                    if (agreed) {
+                        [okAction setValue:@"OK (Xóa)" forKey:@"title"];
+                        okAction.enabled = YES;
+                    }
+                } else {
+                    [okAction setValue:[NSString stringWithFormat:@"OK (%lds)", (long)secondsLeft] forKey:@"title"];
+                }
+            }];
+        } else {
+            [countdownTimer invalidate];
+            countdownTimer = nil;
+            chkBox.backgroundColor = UIColor.clearColor;
+            chkBox.layer.borderColor = UIColor.systemBlueColor.CGColor;
+            [chkBox setTitle:@"" forState:UIControlStateNormal];
+            okAction.enabled = NO;
+            [okAction setValue:@"OK (9s)" forKey:@"title"];
+        }
+    }] forControlEvents:UIControlEventTouchUpInside];
+
+    [alert setValue:boxVC forKey:@"contentViewController"];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:^(UIAlertAction *a) {
+        [countdownTimer invalidate];
+        countdownTimer = nil;
+    }]];
     [alert addAction:okAction];
     [self presentViewController:alert animated:YES completion:nil];
 }

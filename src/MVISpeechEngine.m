@@ -267,6 +267,12 @@
         // so Apple's recognizer never turns spoken "dấu phẩy" into ".".
         self.recognitionRequest.addsPunctuation = !cfg.smartPausePunctuation;
     }
+    if (cfg.language == MVILanguageVI) {
+        self.recognitionRequest.contextualStrings = @[
+            @"ơ đì mé", @"đì mé", @"dấu phẩy", @"dấu chấm", @"chấm hỏi",
+            @"xóa xóa xóa", @"VoiceVI", @"LabanKey", @"Messenger", @"Zalo"
+        ];
+    }
 
     MVILanguage activeLang = cfg.language;
     BOOL smartPause = cfg.smartPausePunctuation;
