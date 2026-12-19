@@ -12,12 +12,3 @@ VoiceVI_CFLAGS = -fobjc-arc -Wall -Wno-deprecated-declarations
 VoiceVI_LDFLAGS = -Wl,-dead_strip
 
 include $(THEOS_MAKE_PATH)/tweak.mk
-
-.PHONY: trollfools
-trollfools: stage
-	@mkdir -p packages
-	@DYLIB_SRC="$$(find "$(THEOS_STAGING_DIR)" -name "$(TWEAK_NAME).dylib" -print -quit)"; \
-	if [ -z "$$DYLIB_SRC" ]; then DYLIB_SRC="$(THEOS_OBJ_DIR)/$(TWEAK_NAME).dylib"; fi; \
-	cp "$$DYLIB_SRC" "packages/$(TWEAK_NAME)_TrollFools.dylib"
-	@if command -v ldid >/dev/null 2>&1; then ldid -S "packages/$(TWEAK_NAME)_TrollFools.dylib"; fi
-	@echo "[+] TrollFools dylib ready: packages/$(TWEAK_NAME)_TrollFools.dylib"

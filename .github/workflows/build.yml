@@ -1,4 +1,4 @@
-name: Build VoiceVI (Sileo Rootless DEB + TrollFools DYLIB + Sileo Repo)
+name: Build VoiceVI (RootHide Sileo Repo)
 
 on:
   push:
@@ -23,38 +23,30 @@ jobs:
           curl -sL https://github.com/theos/sdks/archive/master.tar.gz | tar -xz -C /tmp
           cp -R /tmp/sdks-master/iPhoneOS*.sdk "$HOME/theos/sdks/"
 
-      - name: Build Rootless DEB & TrollFools DYLIB
+      - name: Build RootHide DEB
         run: |
           export THEOS="$HOME/theos"
-          chmod +x scripts/patch_info_plist.sh || true
           make clean package FINALPACKAGE=1
-          make trollfools
 
-      - name: Upload Artifacts
+      - name: Upload DEB
         uses: actions/upload-artifact@v4
         with:
-          name: VoiceVI-builds
-          path: |
-            packages/*.deb
-            packages/*_TrollFools.dylib
+          name: VoiceVI-roothide
+          path: packages/*.deb
 
   publish-repo:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
       - name: Download DEB
         uses: actions/download-artifact@v4
         with:
-          name: VoiceVI-builds
+          name: VoiceVI-roothide
           path: repo/debs
 
       - name: Generate APT Repo Metadata
         run: |
           sudo apt-get update && sudo apt-get install -y dpkg-dev bzip2
-          rm -f repo/debs/*_TrollFools.dylib
           cd repo
           dpkg-scanpackages -m debs /dev/null > Packages
           gzip -c Packages > Packages.gz
@@ -67,17 +59,17 @@ jobs:
           Codename: ios
           Architectures: iphoneos-arm64 iphoneos-arm64e
           Components: main
-          Description: LabanKey Voice VI/EN RootHide Repo
+          Description: VoiceVI RootHide Sileo Repo
           EOF
           cat <<'EOF' > index.html
           <!doctype html>
           <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
           <title>VoiceVI Sileo Repo</title>
           <style>body{font-family:-apple-system,sans-serif;background:#111;color:#eee;text-align:center;padding:40px 20px;}
-          a.btn{display:inline-block;margin-top:20px;padding:14px 24px;background:#0a7cff;color:#fff;text-decoration:none;border-radius:12px;font-weight:600;}</style>
+          a.btn{display:inline-block;margin-top:20px;padding:14px 24px;background:#00d4aa;color:#000;text-decoration:none;border-radius:12px;font-weight:700;}</style>
           </head><body>
-          <h2>VoiceVI (LabanKey Voice VI/EN)</h2>
-          <p>Rootless Sileo Repo (iOS 15-16+)</p>
+          <h2>VoiceVI (RootHide)</h2>
+          <p>Auto-show voice mic whenever keyboard opens</p>
           <a class="btn" href="sileo://source/https://duynamlaocai.github.io/VoiceVI/">Thêm vào Sileo</a>
           </body></html>
           EOF

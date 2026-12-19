@@ -1,78 +1,68 @@
 #import <UIKit/UIKit.h>
-#import <objc/runtime.h>
+#import "MVIConfig.h"
 #import "MVIComposerBridge.h"
 #import "MVIFloatingButton.h"
 
 static BOOL gInstalled = NO;
 
-@interface UIInputViewController (MVIVoiceHooks)
-- (void)mvi_viewDidAppear:(BOOL)animated;
-- (void)mvi_viewDidLayoutSubviews;
-@end
-
-@implementation UIInputViewController (MVIVoiceHooks)
-
-- (void)mvi_viewDidAppear:(BOOL)animated {
-    [self mvi_viewDidAppear:animated];
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [[MVIFloatingButton shared] attachToExtensionViewController:self];
-    });
-}
-
-- (void)mvi_viewDidLayoutSubviews {
-    [self mvi_viewDidLayoutSubviews];
+static void MVIPositionButtonAboveKeyboard(UIWindow *win, CGRect kbEndFrame) {
     MVIFloatingButton *btn = [MVIFloatingButton shared];
-    UIView *host = self.view ?: self.inputView;
-    if (host) {
-        if (btn.superview == host) {
-            [host bringSubviewToFront:btn];
-        } else if (!btn.superview) {
-            [[MVIFloatingButton shared] attachToExtensionViewController:self];
-        }
+    [btn attachToWindowIfNeeded:win];
+    btn.hidden = NO;
+
+    if (kbEndFrame.size.height > 40.0 && ![MVIConfig shared].hasSavedFloatingPosition) {
+        CGFloat x = win.bounds.size.width - btn.bounds.size.width * 0.5 - 12.0;
+        CGFloat y = kbEndFrame.origin.y - btn.bounds.size.height * 0.5 - 10.0;
+        y = MAX(y, 90.0);
+        [UIView animateWithDuration:0.20 animations:^{
+            btn.center = CGPointMake(x, y);
+        }];
     }
 }
 
-@end
-
-static void MVIExchangeSelector(Class cls, SEL origSel, SEL swizzledSel) {
-    if (!cls) return;
-    Method origMethod = class_getInstanceMethod(cls, origSel);
-    Method swizMethod = class_getInstanceMethod(cls, swizzledSel);
-    if (!origMethod || !swizMethod) return;
-
-    BOOL added = class_addMethod(cls,
-                                 origSel,
-                                 method_getImplementation(swizMethod),
-                                 method_getTypeEncoding(swizMethod));
-    if (added) {
-        class_replaceMethod(cls,
-                            swizzledSel,
-                            method_getImplementation(origMethod),
-                            method_getTypeEncoding(origMethod));
-    } else {
-        method_exchangeImplementations(origMethod, swizMethod);
-    }
-}
-
-static void MVIInstallExtensionHooks(void) {
+static void MVIInstallKeyboardObservers(void) {
     if (gInstalled) return;
     gInstalled = YES;
 
-    // Hook pure UIKit UIInputViewController (never touch Swift subclasses directly)
-    Class target = [UIInputViewController class];
-    MVIExchangeSelector(target, @selector(viewDidAppear:), @selector(mvi_viewDidAppear:));
-    MVIExchangeSelector(target, @selector(viewDidLayoutSubviews), @selector(mvi_viewDidLayoutSubviews));
+    NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+
+    [nc addObserverForName:UIKeyboardDidShowNotification
+                    object:nil
+                     queue:[NSOperationQueue mainQueue]
+                usingBlock:^(NSNotification *note) {
+        UIWindow *win = [MVIComposerBridge activeHostWindow];
+        if (![MVIComposerBridge isSafeHostWindow:win]) return;
+        CGRect kbFrame = [note.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
+        MVIPositionButtonAboveKeyboard(win, kbFrame);
+    }];
+
+    [nc addObserverForName:UIKeyboardWillHideNotification
+                    object:nil
+                     queue:[NSOperationQueue mainQueue]
+                usingBlock:^(NSNotification *note) {
+        // Keep button hidden when keyboard is closed (unless voice panel is open).
+        MVIFloatingButton *btn = [MVIFloatingButton shared];
+        if (!btn.isHidden && btn.superview) {
+            btn.hidden = YES;
+        }
+    }];
 }
 
 __attribute__((constructor))
 static void MVITweakInit(void) {
-    if (![MVIComposerBridge isAppExtension]) {
+    // Never load inside keyboard extensions (.appex) or system daemons so LabanKey stays 100% untouched.
+    if ([MVIComposerBridge isAppExtension]) {
+        return;
+    }
+    NSString *bundleID = [[NSBundle mainBundle] bundleIdentifier] ?: @"";
+    if ([bundleID hasPrefix:@"com.apple.springboard"] ||
+        [bundleID hasPrefix:@"com.apple.backboardd"] ||
+        [bundleID hasPrefix:@"com.apple.mediaserverd"] ||
+        [bundleID hasPrefix:@"vn.com.vng.labankey"]) {
         return;
     }
 
     dispatch_async(dispatch_get_main_queue(), ^{
-        @try {
-            MVIInstallExtensionHooks();
-        } @catch (NSException *ignored) {}
+        MVIInstallKeyboardObservers();
     });
 }
