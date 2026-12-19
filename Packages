@@ -1,15 +1,16 @@
-Package: com.neon.messengervoicevi
-Name: MessengerVoiceVI
+Package: com.neon.voicevi
 Version: 1.0.0
 Architecture: iphoneos-arm64
-Description: Vietnamese & English voice-to-text + voice note overlay for Facebook Messenger with smart pause punctuation and spoken punctuation commands.
 Maintainer: Neon
-Author: Neon
-Section: Tweaks
+Installed-Size: 504
 Depends: mobilesubstrate | ellekit, firmware (>= 15.0)
-Filename: debs/com.neon.messengervoicevi_1.0.0_iphoneos-arm64.deb
-Size: 84940
-MD5sum: cf9a11f778742b158c4eda05a4e96c20
-SHA1: b7111fabd1fce2158b72371936cb41dd6ff952c3
-SHA256: 56a46618f312c8126151d3015e684705f1db894b71a3eb9abae116983f8e7e14
+Filename: debs/com.neon.voicevi_1.0.0_iphoneos-arm64.deb
+Size: 84260
+MD5sum: 9cbeca6dd0df9ffcbd4e89637387437f
+SHA1: 9bf45ed9694f445e9f02a8d64a1d27be8b438d4f
+SHA256: af2cba550633eff5a365d779c8b6d81ba669582a1f8cdd5dd90c178dbdc9e71d
+Section: Tweaks
+Description: Vietnamese & English voice-to-text for LabanKey with smart pause punctuation, spoken punctuation, offline pack, and habit memory.
+Author: Neon
+Name: VoiceVI
 
