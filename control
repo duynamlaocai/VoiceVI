@@ -1,9 +1,11 @@
 Package: com.neon.voicevi
 Name: VoiceVI
-Version: 1.0.0
+Version: 1.0.1
 Architecture: iphoneos-arm64
 Description: Vietnamese & English voice-to-text for LabanKey with smart pause punctuation, spoken punctuation, offline pack, and habit memory.
 Maintainer: Neon
 Author: Neon
 Section: Tweaks
 Depends: mobilesubstrate | ellekit, firmware (>= 15.0)
+Replaces: com.neon.messengervoicevi
+Conflicts: com.neon.messengervoicevi
