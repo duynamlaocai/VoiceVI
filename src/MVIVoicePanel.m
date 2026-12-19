@@ -266,9 +266,11 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 
     CGFloat w = self.bounds.size.width;
     CGFloat h = self.bounds.size.height;
-    CGFloat safeBottom = 20.0;
-    if (@available(iOS 11.0, *)) {
-        safeBottom = MAX(self.safeAreaInsets.bottom, 16.0);
+    CGFloat safeBottom = [MVIComposerBridge isAppExtension] ? 0.0 : 20.0;
+    if (![MVIComposerBridge isAppExtension]) {
+        if (@available(iOS 11.0, *)) {
+            safeBottom = MAX(self.safeAreaInsets.bottom, 16.0);
+        }
     }
 
     CGFloat sheetH = 420.0 + safeBottom;
@@ -281,7 +283,7 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
         self.sheetView.frame = CGRectMake(0, h - sheetH, w, sheetH);
     }
 
-    BOOL compact = (sheetH <= 340.0);
+    BOOL compact = [MVIComposerBridge isAppExtension] || (sheetH <= 400.0);
     if (compact) {
         self.handleView.hidden = YES;
         CGFloat topY = 8.0;
@@ -291,19 +293,19 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
         self.closeButton.frame = CGRectMake(w - 40, topY - 2, 30, 30);
         self.settingsButton.frame = CGRectMake(w - 74, topY - 2, 30, 30);
 
-        self.statusLabel.frame = CGRectMake(14, 38, w - 90, 18);
-        self.timerLabel.frame = CGRectMake(w - 74, 38, 60, 18);
+        self.statusLabel.frame = CGRectMake(14, 37, w - 28, 18);
+        self.timerLabel.frame = CGRectMake(w - 64, 37, 50, 18);
 
         BOOL showHabits = [MVIConfig shared].habitMemoryEnabled && ([MVIConfig shared].mode == MVIModeText);
         self.habitScrollView.hidden = !showHabits;
-        self.habitScrollView.frame = CGRectMake(12, 58, w - 24, showHabits ? 24 : 0);
+        self.habitScrollView.frame = CGRectMake(12, 57, w - 24, showHabits ? 24 : 0);
 
-        CGFloat boxY = showHabits ? 85.0 : 60.0;
-        CGFloat segH = 34.0;
-        CGFloat segY = sheetH - MAX(safeBottom, 6.0) - segH - 6.0;
+        CGFloat boxY = showHabits ? 84.0 : 59.0;
+        CGFloat segH = 32.0;
+        CGFloat segY = sheetH - safeBottom - segH - 6.0;
         CGFloat micSize = 54.0;
         CGFloat micCenterY = segY - micSize * 0.5 - 8.0;
-        CGFloat boxH = MAX(52.0, (micCenterY - micSize * 0.5 - 8.0) - boxY);
+        CGFloat boxH = MAX(48.0, (micCenterY - micSize * 0.5 - 6.0) - boxY);
 
         self.transcriptContainer.frame = CGRectMake(12, boxY, w - 24, boxH);
         self.transcriptView.frame = self.transcriptContainer.bounds;
