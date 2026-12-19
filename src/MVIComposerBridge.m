@@ -251,65 +251,48 @@ static BOOL MVIIsVisibleView(UIView *v) {
     }
 
     NSString *toInsert = text;
-    if ([target isKindOfClass:[UITextView class]]) {
-        UITextView *tv = (UITextView *)target;
-        NSString *existing = tv.text ?: @"";
-        NSRange sel = tv.selectedRange;
-        if (sel.location == NSNotFound) {
-            sel = NSMakeRange(existing.length, 0);
-            tv.selectedRange = sel;
+    @try {
+        if ([target isKindOfClass:[UITextView class]]) {
+            UITextView *tv = (UITextView *)target;
+            NSString *existing = tv.text ?: @"";
+            NSRange sel = tv.selectedRange;
+            if (sel.location == NSNotFound || sel.location > existing.length) {
+                sel = NSMakeRange(existing.length, 0);
+                tv.selectedRange = sel;
+            }
+            if (sel.location > 0 && sel.location <= existing.length) {
+                unichar prev = [existing characterAtIndex:sel.location - 1];
+                if (![[NSCharacterSet whitespaceAndNewlineCharacterSet] characterIsMember:prev]) {
+                    toInsert = [@" " stringByAppendingString:text];
+                }
+            }
+
+            if (!tv.isFirstResponder) {
+                [tv becomeFirstResponder];
+            }
+            // UITextView -insertText: dispatches delegate & notification callbacks once cleanly.
+            [tv insertText:toInsert];
+            return YES;
         }
-        if (sel.location > 0 && sel.location <= existing.length) {
-            unichar prev = [existing characterAtIndex:sel.location - 1];
-            if (![[NSCharacterSet whitespaceAndNewlineCharacterSet] characterIsMember:prev]) {
+
+        if ([target isKindOfClass:[UITextField class]]) {
+            UITextField *tf = (UITextField *)target;
+            NSString *existing = tf.text ?: @"";
+            if (existing.length > 0 && ![[NSCharacterSet whitespaceAndNewlineCharacterSet]
+                                          characterIsMember:[existing characterAtIndex:existing.length - 1]]) {
                 toInsert = [@" " stringByAppendingString:text];
             }
-        }
-
-        if (!tv.isFirstResponder) {
-            [tv becomeFirstResponder];
-        }
-
-        BOOL allowed = YES;
-        if ([tv.delegate respondsToSelector:@selector(textView:shouldChangeTextInRange:replacementText:)]) {
-            allowed = [tv.delegate textView:tv shouldChangeTextInRange:sel replacementText:toInsert];
-        }
-        if (allowed) {
-            [tv insertText:toInsert];
-            if ([tv.delegate respondsToSelector:@selector(textViewDidChange:)]) {
-                [tv.delegate textViewDidChange:tv];
+            if (!tf.isFirstResponder) {
+                [tf becomeFirstResponder];
             }
-            [[NSNotificationCenter defaultCenter] postNotificationName:UITextViewTextDidChangeNotification
-                                                                object:tv];
-        } else {
-            NSMutableString *updated = [existing mutableCopy];
-            [updated replaceCharactersInRange:sel withString:toInsert];
-            tv.text = updated;
-            tv.selectedRange = NSMakeRange(sel.location + toInsert.length, 0);
-            if ([tv.delegate respondsToSelector:@selector(textViewDidChange:)]) {
-                [tv.delegate textViewDidChange:tv];
-            }
-            [[NSNotificationCenter defaultCenter] postNotificationName:UITextViewTextDidChangeNotification
-                                                                object:tv];
+            [tf insertText:toInsert];
+            return YES;
         }
-        return YES;
-    }
-
-    if ([target isKindOfClass:[UITextField class]]) {
-        UITextField *tf = (UITextField *)target;
-        NSString *existing = tf.text ?: @"";
-        if (existing.length > 0 && ![[NSCharacterSet whitespaceAndNewlineCharacterSet]
-                                      characterIsMember:[existing characterAtIndex:existing.length - 1]]) {
-            toInsert = [@" " stringByAppendingString:text];
+    } @catch (NSException *ignored) {
+        if (copyFallback) {
+            [UIPasteboard generalPasteboard].string = text;
         }
-        if (!tf.isFirstResponder) {
-            [tf becomeFirstResponder];
-        }
-        [tf insertText:toInsert];
-        [tf sendActionsForControlEvents:UIControlEventEditingChanged];
-        [[NSNotificationCenter defaultCenter] postNotificationName:UITextFieldTextDidChangeNotification
-                                                            object:tf];
-        return YES;
+        return NO;
     }
 
     if (copyFallback) {

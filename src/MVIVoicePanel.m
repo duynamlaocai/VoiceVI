@@ -542,7 +542,6 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 - (void)dismissPanel {
     if (self.isAnimatingOut) return;
     self.isAnimatingOut = YES;
-    [self endEditing:YES];
     if (self.engine.state != MVIStateIdle) {
         [self.engine cancel];
     }

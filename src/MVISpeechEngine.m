@@ -302,16 +302,19 @@
             formatted = [[MVIOfflinePackManager shared] applyOfflineDictionaryToText:formatted language:activeLang];
             formatted = [[MVIHabitMemory shared] applyHabitCasingToText:formatted];
             self.latestFormattedText = formatted;
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [self.delegate speechEngine:self didUpdateTranscript:formatted isFinal:isFinal];
-            });
             if (isFinal) {
                 self.finalizedOnce = YES;
                 [[MVIHabitMemory shared] learnFromText:formatted];
                 [self cleanupAppleSpeech];
                 [self updateState:MVIStateIdle status:@"Bấm hoặc bấm giữ để ghi âm"];
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [self.delegate speechEngine:self didUpdateTranscript:formatted isFinal:YES];
+                });
                 return;
             }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self.delegate speechEngine:self didUpdateTranscript:formatted isFinal:NO];
+            });
         }
 
         if (error) {
@@ -480,10 +483,10 @@
                                                    language:lang
                                                     isFinal:YES];
             [self cleanupAppleSpeech];
+            [self updateState:MVIStateIdle status:@"Bấm hoặc bấm giữ để ghi âm"];
             if (finalText.length > 0) {
                 [self.delegate speechEngine:self didUpdateTranscript:finalText isFinal:YES];
             }
-            [self updateState:MVIStateIdle status:@"Bấm hoặc bấm giữ để ghi âm"];
         });
     }
 }
