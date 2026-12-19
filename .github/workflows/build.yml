@@ -1,0 +1,38 @@
+name: Build MessengerVoiceVI (Sileo Rootless DEB + TrollFools DYLIB)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Theos & ldid
+        run: |
+          brew install ldid
+          git clone --recursive https://github.com/theos/theos.git "$HOME/theos"
+          mkdir -p "$HOME/theos/sdks"
+          curl -sL https://github.com/theos/sdks/archive/master.tar.gz | tar -xz -C /tmp
+          cp -R /tmp/sdks-master/iPhoneOS*.sdk "$HOME/theos/sdks/"
+
+      - name: Build Rootless DEB & TrollFools DYLIB
+        env:
+          THEOS: ${{ github.env.HOME }}/theos
+        run: |
+          export THEOS="$HOME/theos"
+          chmod +x layout/DEBIAN/postinst scripts/patch_info_plist.sh || true
+          make clean package FINALPACKAGE=1
+          make trollfools
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MessengerVoiceVI-builds
+          path: |
+            packages/*.deb
+            packages/*_TrollFools.dylib

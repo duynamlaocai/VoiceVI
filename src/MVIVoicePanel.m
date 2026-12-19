@@ -1,0 +1,787 @@
+#import "MVIVoicePanel.h"
+#import "MVIConfig.h"
+#import "MVIComposerBridge.h"
+#import "MVIIconView.h"
+#import "MVISpeechEngine.h"
+
+@interface MVIVoicePanel () <MVISpeechEngineDelegate, UITextViewDelegate>
+
+@property (nonatomic, strong) MVISpeechEngine *engine;
+
+@property (nonatomic, strong) UIView *backdropView;
+@property (nonatomic, strong) UIView *sheetView;
+@property (nonatomic, strong) UIView *handleView;
+
+@property (nonatomic, strong) UIButton *langVIButton;
+@property (nonatomic, strong) UIButton *langENButton;
+@property (nonatomic, strong) UIButton *smartPunctButton;
+@property (nonatomic, strong) UIButton *settingsButton;
+@property (nonatomic, strong) UIButton *closeButton;
+
+@property (nonatomic, strong) UILabel *statusLabel;
+@property (nonatomic, strong) UILabel *timerLabel;
+
+@property (nonatomic, strong) UIView *transcriptContainer;
+@property (nonatomic, strong) UITextView *transcriptView;
+@property (nonatomic, strong) UILabel *placeholderLabel;
+@property (nonatomic, strong) UIButton *clearButton;
+@property (nonatomic, strong) UIButton *copyButton;
+@property (nonatomic, strong) UIButton *insertButton;
+
+@property (nonatomic, strong) UIView *audioActionRow;
+@property (nonatomic, strong) UIButton *playAudioButton;
+@property (nonatomic, strong) UIButton *shareAudioButton;
+
+@property (nonatomic, strong) UIView *pulseRingView;
+@property (nonatomic, strong) UIButton *micButton;
+@property (nonatomic, strong) MVIIconView *micIcon;
+
+@property (nonatomic, strong) UIView *segmentTrack;
+@property (nonatomic, strong) UIView *segmentThumb;
+@property (nonatomic, strong) UIButton *audioModeButton;
+@property (nonatomic, strong) UIButton *textModeButton;
+
+@property (nonatomic, assign) BOOL isHoldSession;
+@property (nonatomic, assign) BOOL holdThresholdReached;
+@property (nonatomic, assign) BOOL isAnimatingOut;
+@property (nonatomic, assign) CFTimeInterval pressDownTime;
+@property (nonatomic, strong) UIImpactFeedbackGenerator *haptic;
+@property (nonatomic, copy) NSString *pendingInsertText;
+
+@end
+
+static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
+    return [UIColor colorWithRed:((hex >> 16) & 0xFF) / 255.0
+                           green:((hex >> 8) & 0xFF) / 255.0
+                            blue:(hex & 0xFF) / 255.0
+                           alpha:alpha];
+}
+
+@implementation MVIVoicePanel
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        _engine = [[MVISpeechEngine alloc] init];
+        _engine.delegate = self;
+        _haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
+        [self buildUI];
+        [self refreshControlsFromConfigAnimated:NO];
+    }
+    return self;
+}
+
+- (void)buildUI {
+    self.backgroundColor = UIColor.clearColor;
+
+    // Dim backdrop
+    self.backdropView = [[UIView alloc] initWithFrame:self.bounds];
+    self.backdropView.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.42];
+    self.backdropView.alpha = 0.0;
+    UITapGestureRecognizer *bgTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleBackdropTap)];
+    [self.backdropView addGestureRecognizer:bgTap];
+    [self addSubview:self.backdropView];
+
+    // Dark bottom sheet matching screenshot
+    self.sheetView = [[UIView alloc] init];
+    self.sheetView.backgroundColor = MVIColorHex(0x141416, 1.0);
+    self.sheetView.layer.cornerRadius = 24.0;
+    if (@available(iOS 11.0, *)) {
+        self.sheetView.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
+    }
+    self.sheetView.layer.borderWidth = 0.5;
+    self.sheetView.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.09].CGColor;
+    [self addSubview:self.sheetView];
+
+    // Drag handle
+    self.handleView = [[UIView alloc] init];
+    self.handleView.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.25];
+    self.handleView.layer.cornerRadius = 2.5;
+    [self.sheetView addSubview:self.handleView];
+
+    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleSheetPan:)];
+    [self.sheetView addGestureRecognizer:pan];
+
+    // Top control pills: VI | EN | Dấu | Gear | Close
+    self.langVIButton = [self makePillButton:@"VI" action:@selector(didTapVI)];
+    self.langENButton = [self makePillButton:@"EN" action:@selector(didTapEN)];
+    self.smartPunctButton = [self makePillButton:@"Dấu tự động" action:@selector(didTapSmartPunct)];
+    [self.sheetView addSubview:self.langVIButton];
+    [self.sheetView addSubview:self.langENButton];
+    [self.sheetView addSubview:self.smartPunctButton];
+
+    self.settingsButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.settingsButton.tintColor = [UIColor colorWithWhite:0.82 alpha:1.0];
+    if (@available(iOS 13.0, *)) {
+        [self.settingsButton setImage:[UIImage systemImageNamed:@"gearshape"] forState:UIControlStateNormal];
+    } else {
+        [self.settingsButton setTitle:@"*" forState:UIControlStateNormal];
+    }
+    [self.settingsButton addTarget:self action:@selector(didTapSettings) forControlEvents:UIControlEventTouchUpInside];
+    [self.sheetView addSubview:self.settingsButton];
+
+    self.closeButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.closeButton.tintColor = [UIColor colorWithWhite:0.82 alpha:1.0];
+    if (@available(iOS 13.0, *)) {
+        [self.closeButton setImage:[UIImage systemImageNamed:@"xmark"] forState:UIControlStateNormal];
+    } else {
+        [self.closeButton setTitle:@"X" forState:UIControlStateNormal];
+    }
+    [self.closeButton addTarget:self action:@selector(dismissPanel) forControlEvents:UIControlEventTouchUpInside];
+    [self.sheetView addSubview:self.closeButton];
+
+    // Status header
+    self.statusLabel = [[UILabel alloc] init];
+    self.statusLabel.text = @"Bấm hoặc bấm giữ để ghi âm";
+    self.statusLabel.textColor = [UIColor colorWithWhite:0.95 alpha:1.0];
+    self.statusLabel.font = [UIFont systemFontOfSize:17.0 weight:UIFontWeightMedium];
+    self.statusLabel.textAlignment = NSTextAlignmentCenter;
+    self.statusLabel.numberOfLines = 2;
+    [self.sheetView addSubview:self.statusLabel];
+
+    self.timerLabel = [[UILabel alloc] init];
+    self.timerLabel.text = @"";
+    self.timerLabel.textColor = MVIColorHex(0x64A8FF, 1.0);
+    self.timerLabel.font = [UIFont monospacedDigitSystemFontOfSize:13.0 weight:UIFontWeightMedium];
+    self.timerLabel.textAlignment = NSTextAlignmentCenter;
+    [self.sheetView addSubview:self.timerLabel];
+
+    // Live transcript box
+    self.transcriptContainer = [[UIView alloc] init];
+    self.transcriptContainer.backgroundColor = MVIColorHex(0x1E1E22, 1.0);
+    self.transcriptContainer.layer.cornerRadius = 14.0;
+    self.transcriptContainer.layer.borderWidth = 0.5;
+    self.transcriptContainer.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.08].CGColor;
+    [self.sheetView addSubview:self.transcriptContainer];
+
+    self.transcriptView = [[UITextView alloc] init];
+    self.transcriptView.backgroundColor = UIColor.clearColor;
+    self.transcriptView.textColor = UIColor.whiteColor;
+    self.transcriptView.font = [UIFont systemFontOfSize:15.5 weight:UIFontWeightRegular];
+    self.transcriptView.delegate = self;
+    self.transcriptView.textContainerInset = UIEdgeInsetsMake(10, 10, 34, 10);
+    self.transcriptView.keyboardAppearance = UIKeyboardAppearanceDark;
+    [self.transcriptContainer addSubview:self.transcriptView];
+
+    self.placeholderLabel = [[UILabel alloc] init];
+    self.placeholderLabel.text = @"Nói tiếng Việt hoặc Anh. Hô \"phẩy\", \"chấm\", \"chấm hỏi\" hoặc ngắt nghỉ để tự thêm dấu , . ?";
+    self.placeholderLabel.textColor = [UIColor colorWithWhite:0.52 alpha:1.0];
+    self.placeholderLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightRegular];
+    self.placeholderLabel.numberOfLines = 2;
+    [self.transcriptContainer addSubview:self.placeholderLabel];
+
+    self.clearButton = [self makeMiniActionButton:@"Xóa" color:[UIColor colorWithWhite:0.70 alpha:1.0] action:@selector(didTapClear)];
+    self.copyButton = [self makeMiniActionButton:@"Sao chép" color:[UIColor colorWithWhite:0.86 alpha:1.0] action:@selector(didTapCopy)];
+    self.insertButton = [self makeMiniActionButton:@"Chèn vào chat" color:MVIColorHex(0x3B9EFF, 1.0) action:@selector(didTapInsert)];
+    [self.transcriptContainer addSubview:self.clearButton];
+    [self.transcriptContainer addSubview:self.copyButton];
+    [self.transcriptContainer addSubview:self.insertButton];
+
+    // Audio mode action row (Play / Share voice note)
+    self.audioActionRow = [[UIView alloc] init];
+    self.audioActionRow.hidden = YES;
+    [self.sheetView addSubview:self.audioActionRow];
+
+    self.playAudioButton = [self makePillButton:@"Nghe lại" action:@selector(didTapPlayAudio)];
+    self.shareAudioButton = [self makePillButton:@"Gửi / Chia sẻ file .m4a" action:@selector(didTapShareAudio)];
+    [self.audioActionRow addSubview:self.playAudioButton];
+    [self.audioActionRow addSubview:self.shareAudioButton];
+
+    // Pulsing ring + main blue mic button (tap OR press-and-hold)
+    self.pulseRingView = [[UIView alloc] init];
+    self.pulseRingView.backgroundColor = MVIColorHex(0x0A84FF, 0.25);
+    self.pulseRingView.userInteractionEnabled = NO;
+    self.pulseRingView.alpha = 0.0;
+    [self.sheetView addSubview:self.pulseRingView];
+
+    self.micButton = [UIButton buttonWithType:UIButtonTypeCustom];
+    self.micButton.backgroundColor = MVIColorHex(0x0A7CFF, 1.0);
+    self.micButton.layer.shadowColor = MVIColorHex(0x0A7CFF, 1.0).CGColor;
+    self.micButton.layer.shadowOpacity = 0.45;
+    self.micButton.layer.shadowRadius = 14.0;
+    self.micButton.layer.shadowOffset = CGSizeMake(0, 4);
+    [self.micButton addTarget:self action:@selector(micTouchDown) forControlEvents:UIControlEventTouchDown];
+    [self.micButton addTarget:self action:@selector(micTouchUp) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
+    [self.sheetView addSubview:self.micButton];
+
+    self.micIcon = [[MVIIconView alloc] initWithFrame:CGRectZero];
+    self.micIcon.tintColorOverride = UIColor.whiteColor;
+    self.micIcon.showTextBadge = YES;
+    [self.micButton addSubview:self.micIcon];
+
+    // Segmented mode toggle matching screenshot: "Gửi bản ghi âm" | "Gửi dạng văn bản"
+    self.segmentTrack = [[UIView alloc] init];
+    self.segmentTrack.backgroundColor = MVIColorHex(0x2F2F33, 1.0);
+    [self.sheetView addSubview:self.segmentTrack];
+
+    self.segmentThumb = [[UIView alloc] init];
+    self.segmentThumb.backgroundColor = MVIColorHex(0x050507, 1.0);
+    [self.segmentTrack addSubview:self.segmentThumb];
+
+    self.audioModeButton = [UIButton buttonWithType:UIButtonTypeCustom];
+    [self.audioModeButton setTitle:@"Gửi bản ghi âm" forState:UIControlStateNormal];
+    self.audioModeButton.titleLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightSemibold];
+    [self.audioModeButton addTarget:self action:@selector(didTapAudioMode) forControlEvents:UIControlEventTouchUpInside];
+    [self.segmentTrack addSubview:self.audioModeButton];
+
+    self.textModeButton = [UIButton buttonWithType:UIButtonTypeCustom];
+    [self.textModeButton setTitle:@"Gửi dạng văn bản" forState:UIControlStateNormal];
+    self.textModeButton.titleLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightSemibold];
+    [self.textModeButton addTarget:self action:@selector(didTapTextMode) forControlEvents:UIControlEventTouchUpInside];
+    [self.segmentTrack addSubview:self.textModeButton];
+}
+
+- (UIButton *)makePillButton:(NSString *)title action:(SEL)sel {
+    UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+    [b setTitle:title forState:UIControlStateNormal];
+    b.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightSemibold];
+    b.backgroundColor = MVIColorHex(0x27272B, 1.0);
+    [b setTitleColor:[UIColor colorWithWhite:0.82 alpha:1.0] forState:UIControlStateNormal];
+    b.layer.cornerRadius = 14.0;
+    [b addTarget:self action:sel forControlEvents:UIControlEventTouchUpInside];
+    return b;
+}
+
+- (UIButton *)makeMiniActionButton:(NSString *)title color:(UIColor *)color action:(SEL)sel {
+    UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+    [b setTitle:title forState:UIControlStateNormal];
+    [b setTitleColor:color forState:UIControlStateNormal];
+    b.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightSemibold];
+    [b addTarget:self action:sel forControlEvents:UIControlEventTouchUpInside];
+    return b;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    self.backdropView.frame = self.bounds;
+
+    CGFloat w = self.bounds.size.width;
+    CGFloat h = self.bounds.size.height;
+    CGFloat safeBottom = 20.0;
+    if (@available(iOS 11.0, *)) {
+        safeBottom = MAX(self.safeAreaInsets.bottom, 16.0);
+    }
+
+    CGFloat sheetH = 404.0 + safeBottom;
+    if (sheetH > h * 0.85) sheetH = h * 0.85;
+    if (!self.isAnimatingOut) {
+        self.sheetView.frame = CGRectMake(0, h - sheetH, w, sheetH);
+    }
+
+    // Handle
+    self.handleView.frame = CGRectMake((w - 38) * 0.5, 9, 38, 5);
+
+    // Top row
+    CGFloat topY = 24.0;
+    self.langVIButton.frame = CGRectMake(16, topY, 44, 28);
+    self.langENButton.frame = CGRectMake(66, topY, 44, 28);
+    self.smartPunctButton.frame = CGRectMake(118, topY, 96, 28);
+    self.closeButton.frame = CGRectMake(w - 46, topY - 2, 32, 32);
+    self.settingsButton.frame = CGRectMake(w - 84, topY - 2, 32, 32);
+
+    // Status + Timer
+    self.statusLabel.frame = CGRectMake(20, 64, w - 40, 24);
+    self.timerLabel.frame = CGRectMake(20, 88, w - 40, 18);
+
+    // Transcript box / audio row
+    CGFloat boxY = 112.0;
+    CGFloat boxH = 104.0;
+    self.transcriptContainer.frame = CGRectMake(16, boxY, w - 32, boxH);
+    self.transcriptView.frame = self.transcriptContainer.bounds;
+    self.placeholderLabel.frame = CGRectMake(14, 12, self.transcriptContainer.bounds.size.width - 28, 38);
+
+    CGFloat btnY = boxH - 30.0;
+    self.clearButton.frame = CGRectMake(12, btnY, 46, 24);
+    self.insertButton.frame = CGRectMake(self.transcriptContainer.bounds.size.width - 108, btnY, 96, 24);
+    self.copyButton.frame = CGRectMake(CGRectGetMinX(self.insertButton.frame) - 74, btnY, 68, 24);
+
+    self.audioActionRow.frame = CGRectMake(16, boxY + 26, w - 32, 40);
+    CGFloat halfW = (self.audioActionRow.bounds.size.width - 12) * 0.5;
+    self.playAudioButton.frame = CGRectMake(0, 0, halfW, 38);
+    self.playAudioButton.layer.cornerRadius = 19.0;
+    self.shareAudioButton.frame = CGRectMake(halfW + 12, 0, halfW, 38);
+    self.shareAudioButton.layer.cornerRadius = 19.0;
+
+    // Big blue mic button
+    CGFloat micSize = 86.0;
+    CGFloat micCenterX = w * 0.5;
+    CGFloat micCenterY = 278.0;
+    self.micButton.frame = CGRectMake(micCenterX - micSize * 0.5, micCenterY - micSize * 0.5, micSize, micSize);
+    self.micButton.layer.cornerRadius = micSize * 0.5;
+
+    CGFloat ringSize = micSize + 24.0;
+    self.pulseRingView.frame = CGRectMake(micCenterX - ringSize * 0.5, micCenterY - ringSize * 0.5, ringSize, ringSize);
+    self.pulseRingView.layer.cornerRadius = ringSize * 0.5;
+
+    CGFloat iconSize = 44.0;
+    self.micIcon.frame = CGRectMake((micSize - iconSize) * 0.5, (micSize - iconSize) * 0.5, iconSize, iconSize);
+
+    // Bottom segmented toggle
+    CGFloat segW = MIN(w - 40.0, 324.0);
+    CGFloat segH = 42.0;
+    CGFloat segX = (w - segW) * 0.5;
+    CGFloat segY = sheetH - safeBottom - segH - 12.0;
+    self.segmentTrack.frame = CGRectMake(segX, segY, segW, segH);
+    self.segmentTrack.layer.cornerRadius = segH * 0.5;
+
+    CGFloat itemW = (segW - 6.0) * 0.5;
+    self.audioModeButton.frame = CGRectMake(3.0, 3.0, itemW, segH - 6.0);
+    self.textModeButton.frame = CGRectMake(3.0 + itemW, 3.0, itemW, segH - 6.0);
+    self.segmentThumb.layer.cornerRadius = (segH - 6.0) * 0.5;
+
+    BOOL isText = ([MVIConfig shared].mode == MVIModeText);
+    self.segmentThumb.frame = isText ? self.textModeButton.frame : self.audioModeButton.frame;
+}
+
+#pragma mark - Present / Dismiss
+
+- (void)presentInWindow:(UIWindow *)window {
+    self.isAnimatingOut = NO;
+    self.frame = window.bounds;
+    self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [window addSubview:self];
+    [self layoutIfNeeded];
+
+    CGFloat h = self.sheetView.bounds.size.height;
+    self.sheetView.transform = CGAffineTransformMakeTranslation(0, h);
+    self.backdropView.alpha = 0.0;
+
+    [UIView animateWithDuration:0.28
+                          delay:0
+         usingSpringWithDamping:0.88
+          initialSpringVelocity:0.6
+                        options:UIViewAnimationOptionCurveEaseOut
+                     animations:^{
+        self.sheetView.transform = CGAffineTransformIdentity;
+        self.backdropView.alpha = 1.0;
+    } completion:nil];
+}
+
+- (void)dismissPanel {
+    if (self.isAnimatingOut) return;
+    self.isAnimatingOut = YES;
+    [self endEditing:YES];
+    if (self.engine.state != MVIStateIdle) {
+        [self.engine cancel];
+    }
+
+    CGFloat h = self.sheetView.bounds.size.height;
+    [UIView animateWithDuration:0.22
+                          delay:0
+                        options:UIViewAnimationOptionCurveEaseIn
+                     animations:^{
+        self.sheetView.transform = CGAffineTransformMakeTranslation(0, h + 20);
+        self.backdropView.alpha = 0.0;
+    } completion:^(BOOL finished) {
+        [self removeFromSuperview];
+        if (self.onDismiss) self.onDismiss();
+    }];
+}
+
+- (void)handleBackdropTap {
+    if (self.transcriptView.isFirstResponder) {
+        [self.transcriptView resignFirstResponder];
+        return;
+    }
+    [self dismissPanel];
+}
+
+- (void)handleSheetPan:(UIPanGestureRecognizer *)pan {
+    CGPoint t = [pan translationInView:self];
+    if (pan.state == UIGestureRecognizerStateChanged) {
+        if (t.y > 0) {
+            self.sheetView.transform = CGAffineTransformMakeTranslation(0, t.y);
+        }
+    } else if (pan.state == UIGestureRecognizerStateEnded || pan.state == UIGestureRecognizerStateCancelled) {
+        if (t.y > 95.0) {
+            [self dismissPanel];
+        } else {
+            [UIView animateWithDuration:0.22 animations:^{
+                self.sheetView.transform = CGAffineTransformIdentity;
+            }];
+        }
+    }
+}
+
+#pragma mark - Config State Refresh
+
+- (void)refreshControlsFromConfigAnimated:(BOOL)animated {
+    MVIConfig *cfg = [MVIConfig shared];
+    BOOL isVI = (cfg.language == MVILanguageVI);
+    BOOL isText = (cfg.mode == MVIModeText);
+
+    self.langVIButton.backgroundColor = isVI ? MVIColorHex(0x0A7CFF, 1.0) : MVIColorHex(0x27272B, 1.0);
+    [self.langVIButton setTitleColor:(isVI ? UIColor.whiteColor : [UIColor colorWithWhite:0.78 alpha:1.0]) forState:UIControlStateNormal];
+
+    self.langENButton.backgroundColor = !isVI ? MVIColorHex(0x0A7CFF, 1.0) : MVIColorHex(0x27272B, 1.0);
+    [self.langENButton setTitleColor:(!isVI ? UIColor.whiteColor : [UIColor colorWithWhite:0.78 alpha:1.0]) forState:UIControlStateNormal];
+
+    self.smartPunctButton.backgroundColor = cfg.smartPausePunctuation ? MVIColorHex(0x1E4D36, 1.0) : MVIColorHex(0x27272B, 1.0);
+    [self.smartPunctButton setTitleColor:(cfg.smartPausePunctuation ? MVIColorHex(0x6EE7A7, 1.0) : [UIColor colorWithWhite:0.65 alpha:1.0]) forState:UIControlStateNormal];
+
+    self.micIcon.showTextBadge = isText;
+    self.transcriptContainer.hidden = !isText;
+    self.audioActionRow.hidden = isText;
+
+    BOOL hasAudio = (self.engine.lastAudioFileURL != nil &&
+                     [[NSFileManager defaultManager] fileExistsAtPath:self.engine.lastAudioFileURL.path]);
+    self.playAudioButton.enabled = hasAudio;
+    self.playAudioButton.alpha = hasAudio ? 1.0 : 0.45;
+    self.shareAudioButton.enabled = hasAudio;
+    self.shareAudioButton.alpha = hasAudio ? 1.0 : 0.45;
+
+    [self.audioModeButton setTitleColor:(!isText ? UIColor.whiteColor : [UIColor colorWithWhite:0.78 alpha:1.0]) forState:UIControlStateNormal];
+    [self.textModeButton setTitleColor:(isText ? UIColor.whiteColor : [UIColor colorWithWhite:0.78 alpha:1.0]) forState:UIControlStateNormal];
+
+    self.placeholderLabel.text = isVI
+        ? @"Nói tiếng Việt. Hô \"phẩy\", \"chấm\", \"chấm hỏi\" hoặc ngắt nghỉ để tự ra dấu , . ?"
+        : @"Speak English. Say \"comma\", \"period\", \"question mark\" or pause for auto , . ?";
+    self.placeholderLabel.hidden = (self.transcriptView.text.length > 0);
+
+    CGRect targetFrame = isText ? self.textModeButton.frame : self.audioModeButton.frame;
+    if (animated) {
+        [UIView animateWithDuration:0.22 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
+            self.segmentThumb.frame = targetFrame;
+        } completion:nil];
+    } else {
+        self.segmentThumb.frame = targetFrame;
+    }
+}
+
+#pragma mark - Actions
+
+- (void)didTapVI {
+    [MVIConfig shared].language = MVILanguageVI;
+    [self.haptic impactOccurred];
+    [self refreshControlsFromConfigAnimated:NO];
+    [MVIComposerBridge showToast:@"Ngôn ngữ: Tiếng Việt (vi-VN)"];
+}
+
+- (void)didTapEN {
+    [MVIConfig shared].language = MVILanguageEN;
+    [self.haptic impactOccurred];
+    [self refreshControlsFromConfigAnimated:NO];
+    [MVIComposerBridge showToast:@"Language: English (en-US)"];
+}
+
+- (void)didTapSmartPunct {
+    MVIConfig *cfg = [MVIConfig shared];
+    cfg.smartPausePunctuation = !cfg.smartPausePunctuation;
+    [self.haptic impactOccurred];
+    [self refreshControlsFromConfigAnimated:NO];
+    [MVIComposerBridge showToast:(cfg.smartPausePunctuation ? @"Tự động dấu khi ngắt nghỉ: BẬT" : @"Tự động dấu khi ngắt nghỉ: TẮT")];
+}
+
+- (void)didTapAudioMode {
+    if (self.engine.state != MVIStateIdle) [self.engine cancel];
+    [MVIConfig shared].mode = MVIModeAudio;
+    [self.haptic impactOccurred];
+    [self refreshControlsFromConfigAnimated:YES];
+}
+
+- (void)didTapTextMode {
+    if (self.engine.state != MVIStateIdle) [self.engine cancel];
+    [MVIConfig shared].mode = MVIModeText;
+    [self.haptic impactOccurred];
+    [self refreshControlsFromConfigAnimated:YES];
+}
+
+- (void)didTapClear {
+    self.transcriptView.text = @"";
+    self.placeholderLabel.hidden = NO;
+}
+
+- (void)didTapCopy {
+    NSString *t = [self.transcriptView.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (t.length == 0) return;
+    [UIPasteboard generalPasteboard].string = t;
+    [self.haptic impactOccurred];
+    [MVIComposerBridge showToast:@"Đã sao chép văn bản"];
+}
+
+- (void)didTapInsert {
+    NSString *t = [self.transcriptView.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (t.length == 0) {
+        [MVIComposerBridge showToast:@"Chưa có nội dung để chèn"];
+        return;
+    }
+    [self insertTextAndMaybeClose:t];
+}
+
+- (void)insertTextAndMaybeClose:(NSString *)text {
+    MVIConfig *cfg = [MVIConfig shared];
+    self.hidden = YES;
+    BOOL inserted = [MVIComposerBridge insertTextIntoComposer:text
+                                                excludingView:self
+                                                 copyFallback:cfg.autoCopyFallback];
+    self.hidden = NO;
+    [self.haptic impactOccurred];
+
+    if (inserted) {
+        [MVIComposerBridge showToast:@"Đã chèn vào khung chat"];
+        [self dismissPanel];
+    } else if (cfg.autoCopyFallback) {
+        [MVIComposerBridge showToast:@"Không thấy ô nhập chat — đã sao chép"];
+    } else {
+        [MVIComposerBridge showToast:@"Chưa mở ô nhập tin nhắn"];
+    }
+}
+
+- (void)didTapPlayAudio {
+    __weak typeof(self) weakSelf = self;
+    [self.engine togglePlaybackLastAudioWithCompletion:^(BOOL playing) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        [self.playAudioButton setTitle:(playing ? @"Dừng nghe" : @"Nghe lại") forState:UIControlStateNormal];
+    }];
+}
+
+- (void)didTapShareAudio {
+    NSURL *url = self.engine.lastAudioFileURL;
+    if (!url || ![[NSFileManager defaultManager] fileExistsAtPath:url.path]) return;
+
+    UIViewController *topVC = [MVIComposerBridge topViewController];
+    if (!topVC) return;
+
+    UIActivityViewController *share = [[UIActivityViewController alloc] initWithActivityItems:@[url]
+                                                                        applicationActivities:nil];
+    if (share.popoverPresentationController) {
+        share.popoverPresentationController.sourceView = self.shareAudioButton;
+        share.popoverPresentationController.sourceRect = self.shareAudioButton.bounds;
+    }
+    [topVC presentViewController:share animated:YES completion:nil];
+}
+
+#pragma mark - Mic Tap & Hold Logic
+
+- (void)micTouchDown {
+    [self.haptic impactOccurred];
+    self.pressDownTime = CACurrentMediaTime();
+    self.holdThresholdReached = NO;
+
+    if (self.engine.state != MVIStateIdle) {
+        // User tapped again to stop an active tap-mode session.
+        self.isHoldSession = NO;
+        [self.engine stop];
+        return;
+    }
+
+    self.isHoldSession = YES;
+    [self startActiveMode];
+
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.30 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        if (self.isHoldSession && self.micButton.isTracking) {
+            self.holdThresholdReached = YES;
+        }
+    });
+}
+
+- (void)micTouchUp {
+    if (!self.isHoldSession) return;
+    CFTimeInterval elapsed = CACurrentMediaTime() - self.pressDownTime;
+    if (self.holdThresholdReached || elapsed >= 0.30) {
+        // Press-and-hold released: stop immediately.
+        self.isHoldSession = NO;
+        [self.engine stop];
+    } else {
+        // Short tap: stay recording until next tap.
+        self.isHoldSession = NO;
+    }
+}
+
+- (void)startActiveMode {
+    if ([MVIConfig shared].mode == MVIModeAudio) {
+        [self.engine startAudioRecording];
+    } else {
+        [self.engine startTextDictation];
+    }
+}
+
+#pragma mark - Settings Alert (Pause Thresholds + Optional Whisper API)
+
+- (void)didTapSettings {
+    UIViewController *topVC = [MVIComposerBridge topViewController];
+    if (!topVC) return;
+
+    MVIConfig *cfg = [MVIConfig shared];
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Cài đặt giọng nói"
+                                                                   message:[NSString stringWithFormat:@"Apple Speech Info.plist: %@\nTự chèn sau khi dừng: %@\nNgắt dấu phẩy: %.2fs · dấu chấm: %.2fs",
+                                                                            [MVISpeechEngine hasSpeechRecognitionUsageDescription] ? @"OK" : @"Thiếu khóa",
+                                                                            cfg.autoInsertOnStop ? @"BẬT" : @"TẮT",
+                                                                            cfg.commaPauseThreshold,
+                                                                            cfg.periodPauseThreshold]
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+
+    [sheet addAction:[UIAlertAction actionWithTitle:(cfg.autoInsertOnStop ? @"Tắt tự động chèn khi dừng" : @"Bật tự động chèn khi dừng")
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *a) {
+        cfg.autoInsertOnStop = !cfg.autoInsertOnStop;
+    }]];
+
+    [sheet addAction:[UIAlertAction actionWithTitle:(cfg.preferOnDevice ? @"Chuyển sang nhận diện Cloud (chính xác hơn)" : @"Ưu tiên Offline (nếu máy đã tải gói VI)")
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *a) {
+        cfg.preferOnDevice = !cfg.preferOnDevice;
+    }]];
+
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Cấu hình Whisper / Groq API (tùy chọn)"
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *a) {
+        [self presentWhisperConfigAlert];
+    }]];
+
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Hướng dẫn dấu câu giọng nói"
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *a) {
+        [self presentGuideAlert];
+    }]];
+
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Đóng" style:UIAlertActionStyleCancel handler:nil]];
+    if (sheet.popoverPresentationController) {
+        sheet.popoverPresentationController.sourceView = self.settingsButton;
+        sheet.popoverPresentationController.sourceRect = self.settingsButton.bounds;
+    }
+    [topVC presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)presentWhisperConfigAlert {
+    UIViewController *topVC = [MVIComposerBridge topViewController];
+    if (!topVC) return;
+    MVIConfig *cfg = [MVIConfig shared];
+
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Whisper / Groq API"
+                                                                   message:@"Dùng làm phương án dự phòng nếu Messenger thiếu khóa NSSpeechRecognitionUsageDescription trong Info.plist."
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+        tf.placeholder = @"Endpoint URL";
+        tf.text = cfg.sttEndpointURL;
+        tf.autocorrectionType = UITextAutocorrectionTypeNo;
+        tf.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    }];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+        tf.placeholder = @"Model (vd: whisper-large-v3-turbo)";
+        tf.text = cfg.sttModel;
+        tf.autocorrectionType = UITextAutocorrectionTypeNo;
+        tf.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    }];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+        tf.placeholder = @"API Key (Bearer)";
+        tf.text = cfg.sttApiKey;
+        tf.secureTextEntry = YES;
+        tf.autocorrectionType = UITextAutocorrectionTypeNo;
+    }];
+
+    [alert addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Lưu" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        cfg.sttEndpointURL = alert.textFields[0].text;
+        cfg.sttModel = alert.textFields[1].text;
+        cfg.sttApiKey = alert.textFields[2].text;
+        [MVIComposerBridge showToast:@"Đã lưu cấu hình STT API"];
+    }]];
+    [topVC presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)presentGuideAlert {
+    UIViewController *topVC = [MVIComposerBridge topViewController];
+    if (!topVC) return;
+    NSString *guide =
+        @"Tiếng Việt (100% vi-VN):\n"
+        @"• \"phẩy\" / \"dấu phẩy\" → ,\n"
+        @"• \"chấm\" / \"dấu chấm\" → .\n"
+        @"• \"chấm hỏi\" / \"hỏi chấm\" → ?\n"
+        @"• \"chấm than\" → !\n"
+        @"• \"hai chấm\" → :\n"
+        @"• \"chấm phẩy\" → ;\n"
+        @"• \"ba chấm\" → ...\n"
+        @"• \"xuống dòng\" → dòng mới\n"
+        @"• Ngắt nghỉ ngắn tự ra dấu , ; ngắt dài tự ra . hoặc ?\n\n"
+        @"English (100% en-US):\n"
+        @"• \"comma\", \"period\", \"question mark\", \"exclamation mark\", \"colon\", \"new line\".";
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Lệnh dấu câu giọng nói"
+                                                                   message:guide
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    [topVC presentViewController:alert animated:YES completion:nil];
+}
+
+#pragma mark - UITextViewDelegate
+
+- (void)textViewDidChange:(UITextView *)textView {
+    self.placeholderLabel.hidden = (textView.text.length > 0);
+}
+
+#pragma mark - MVISpeechEngineDelegate
+
+- (void)speechEngine:(id)engine didChangeState:(MVIState)state statusText:(NSString *)statusText {
+    self.statusLabel.text = statusText;
+    BOOL active = (state == MVIStateListening || state == MVIStateRecordingAudio);
+
+    [UIView animateWithDuration:0.18 animations:^{
+        self.micButton.backgroundColor = active ? MVIColorHex(0xFF3B30, 1.0) : MVIColorHex(0x0A7CFF, 1.0);
+        self.micButton.layer.shadowColor = (active ? MVIColorHex(0xFF3B30, 1.0) : MVIColorHex(0x0A7CFF, 1.0)).CGColor;
+        self.pulseRingView.alpha = active ? 1.0 : 0.0;
+        if (!active) {
+            self.pulseRingView.transform = CGAffineTransformIdentity;
+        }
+    }];
+
+    if (state == MVIStateIdle) {
+        self.timerLabel.text = @"";
+        [self refreshControlsFromConfigAnimated:NO];
+    }
+}
+
+- (void)speechEngine:(id)engine didUpdateTranscript:(NSString *)text isFinal:(BOOL)isFinal {
+    self.transcriptView.text = text ?: @"";
+    self.placeholderLabel.hidden = (self.transcriptView.text.length > 0);
+
+    if (text.length > 0) {
+        NSRange end = NSMakeRange(text.length - 1, 1);
+        [self.transcriptView scrollRangeToVisible:end];
+    }
+
+    if (isFinal && text.length > 0 && [MVIConfig shared].autoInsertOnStop) {
+        [self insertTextAndMaybeClose:text];
+    }
+}
+
+- (void)speechEngine:(id)engine didUpdateAudioLevel:(float)level duration:(NSTimeInterval)duration {
+    int sec = (int)duration;
+    self.timerLabel.text = [NSString stringWithFormat:@"%02d:%02d", sec / 60, sec % 60];
+    CGFloat scale = 1.0 + (CGFloat)level * 0.42;
+    [UIView animateWithDuration:0.06 animations:^{
+        self.pulseRingView.transform = CGAffineTransformMakeScale(scale, scale);
+    }];
+}
+
+- (void)speechEngine:(id)engine didFinishAudioRecording:(NSURL *)fileURL duration:(NSTimeInterval)duration {
+    int sec = (int)round(duration);
+    self.statusLabel.text = [NSString stringWithFormat:@"Bản ghi âm (%02d:%02d) đã sẵn sàng", sec / 60, sec % 60];
+    [self refreshControlsFromConfigAnimated:NO];
+    [self.haptic impactOccurred];
+}
+
+- (void)speechEngine:(id)engine didFailWithError:(NSString *)message needsPlistHelp:(BOOL)needsPlistHelp {
+    UIViewController *topVC = [MVIComposerBridge topViewController];
+    if (!topVC) {
+        [MVIComposerBridge showToast:message];
+        return;
+    }
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"MessengerVoiceVI"
+                                                                   message:message
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    if (needsPlistHelp) {
+        [alert addAction:[UIAlertAction actionWithTitle:@"Nhập Whisper API"
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction *a) {
+            [self presentWhisperConfigAlert];
+        }]];
+    }
+    [alert addAction:[UIAlertAction actionWithTitle:@"Đóng" style:UIAlertActionStyleCancel handler:nil]];
+    [topVC presentViewController:alert animated:YES completion:nil];
+}
+
+@end

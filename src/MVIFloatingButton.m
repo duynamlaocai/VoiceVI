@@ -1,0 +1,181 @@
+#import "MVIFloatingButton.h"
+#import "MVIConfig.h"
+#import "MVIComposerBridge.h"
+#import "MVIIconView.h"
+#import "MVIVoicePanel.h"
+
+static const CGFloat kButtonSize = 48.0;
+
+@interface MVIFloatingButton ()
+@property (nonatomic, strong) MVIIconView *iconView;
+@property (nonatomic, strong) UILabel *langBadge;
+@property (nonatomic, strong) MVIVoicePanel *activePanel;
+@property (nonatomic, weak) UIWindow *hostWindow;
+@property (nonatomic, assign) CGPoint dragStartCenter;
+@property (nonatomic, strong) UIImpactFeedbackGenerator *haptic;
+@end
+
+@implementation MVIFloatingButton
+
++ (instancetype)shared {
+    static MVIFloatingButton *instance = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        instance = [[MVIFloatingButton alloc] initWithFrame:CGRectMake(0, 0, kButtonSize, kButtonSize)];
+    });
+    return instance;
+}
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        _haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+        self.backgroundColor = [UIColor colorWithRed:0.09 green:0.09 blue:0.11 alpha:0.92];
+        self.layer.cornerRadius = kButtonSize * 0.5;
+        self.layer.borderWidth = 1.0;
+        self.layer.borderColor = [UIColor colorWithRed:0.04 green:0.49 blue:1.0 alpha:0.70].CGColor;
+        self.layer.shadowColor = UIColor.blackColor.CGColor;
+        self.layer.shadowOpacity = 0.45;
+        self.layer.shadowRadius = 8.0;
+        self.layer.shadowOffset = CGSizeMake(0, 3);
+        self.layer.zPosition = 9999.0;
+
+        _iconView = [[MVIIconView alloc] initWithFrame:CGRectMake(9, 8, 30, 30)];
+        _iconView.tintColorOverride = [UIColor colorWithRed:0.08 green:0.53 blue:1.0 alpha:1.0];
+        _iconView.showTextBadge = YES;
+        [self addSubview:_iconView];
+
+        _langBadge = [[UILabel alloc] initWithFrame:CGRectMake(kButtonSize - 20, kButtonSize - 15, 22, 14)];
+        _langBadge.backgroundColor = [UIColor colorWithRed:0.04 green:0.49 blue:1.0 alpha:1.0];
+        _langBadge.textColor = UIColor.whiteColor;
+        _langBadge.font = [UIFont systemFontOfSize:8.5 weight:UIFontWeightBold];
+        _langBadge.textAlignment = NSTextAlignmentCenter;
+        _langBadge.layer.cornerRadius = 7.0;
+        _langBadge.layer.masksToBounds = YES;
+        [self addSubview:_langBadge];
+
+        UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleTap)];
+        [self addGestureRecognizer:tap];
+
+        UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleLongPress:)];
+        lp.minimumPressDuration = 0.45;
+        [self addGestureRecognizer:lp];
+
+        UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePan:)];
+        [self addGestureRecognizer:pan];
+
+        [self refreshBadge];
+    }
+    return self;
+}
+
+- (void)refreshBadge {
+    self.langBadge.text = ([MVIConfig shared].language == MVILanguageEN) ? @"EN" : @"VI";
+}
+
+- (void)attachToWindowIfNeeded:(UIWindow *)window {
+    if (!window) return;
+    if (self.superview != window) {
+        [self removeFromSuperview];
+        [window addSubview:self];
+        self.hostWindow = window;
+        [self restoreOrPlaceDefaultPositionInWindow:window];
+    } else {
+        [window bringSubviewToFront:self];
+    }
+    [self refreshBadge];
+}
+
+- (void)restoreOrPlaceDefaultPositionInWindow:(UIWindow *)window {
+    MVIConfig *cfg = [MVIConfig shared];
+    CGRect bounds = window.bounds;
+    CGFloat minY = 96.0;
+    CGFloat maxY = bounds.size.height - 130.0;
+    if (@available(iOS 11.0, *)) {
+        minY = MAX(window.safeAreaInsets.top + 56.0, 90.0);
+        maxY = bounds.size.height - MAX(window.safeAreaInsets.bottom + 98.0, 120.0);
+    }
+
+    if (cfg.hasSavedFloatingPosition) {
+        CGFloat x = MIN(MAX((CGFloat)cfg.floatingX, kButtonSize * 0.5 + 8.0), bounds.size.width - kButtonSize * 0.5 - 8.0);
+        CGFloat y = MIN(MAX((CGFloat)cfg.floatingY, minY), maxY);
+        self.center = CGPointMake(x, y);
+    } else {
+        self.center = CGPointMake(bounds.size.width - kButtonSize * 0.5 - 10.0,
+                                  bounds.size.height * 0.72);
+    }
+}
+
+- (void)handleTap {
+    UIWindow *win = [MVIComposerBridge activeHostWindow] ?: self.hostWindow;
+    if (!win) return;
+
+    [self.haptic impactOccurred];
+    if (self.activePanel && self.activePanel.superview) {
+        [self.activePanel dismissPanel];
+        return;
+    }
+
+    MVIVoicePanel *panel = [[MVIVoicePanel alloc] initWithFrame:win.bounds];
+    __weak typeof(self) weakSelf = self;
+    panel.onDismiss = ^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        self.activePanel = nil;
+        self.hidden = NO;
+        [self refreshBadge];
+    };
+    self.activePanel = panel;
+    self.hidden = YES;
+    [panel presentInWindow:win];
+}
+
+- (void)handleLongPress:(UILongPressGestureRecognizer *)lp {
+    if (lp.state != UIGestureRecognizerStateBegan) return;
+    MVIConfig *cfg = [MVIConfig shared];
+    cfg.language = (cfg.language == MVILanguageVI) ? MVILanguageEN : MVILanguageVI;
+    [self refreshBadge];
+    [self.haptic impactOccurred];
+    [MVIComposerBridge showToast:(cfg.language == MVILanguageVI ? @"Đã chuyển sang Tiếng Việt (VI)" : @"Switched to English (EN)")];
+}
+
+- (void)handlePan:(UIPanGestureRecognizer *)pan {
+    UIView *container = self.superview;
+    if (!container) return;
+
+    if (pan.state == UIGestureRecognizerStateBegan) {
+        self.dragStartCenter = self.center;
+    } else if (pan.state == UIGestureRecognizerStateChanged) {
+        CGPoint delta = [pan translationInView:container];
+        self.center = CGPointMake(self.dragStartCenter.x + delta.x,
+                                  self.dragStartCenter.y + delta.y);
+    } else if (pan.state == UIGestureRecognizerStateEnded || pan.state == UIGestureRecognizerStateCancelled) {
+        CGRect bounds = container.bounds;
+        CGFloat minY = 90.0;
+        CGFloat maxY = bounds.size.height - 110.0;
+        if (@available(iOS 11.0, *)) {
+            minY = MAX(container.safeAreaInsets.top + 56.0, 90.0);
+            maxY = bounds.size.height - MAX(container.safeAreaInsets.bottom + 84.0, 110.0);
+        }
+        CGFloat snapX = (self.center.x < bounds.size.width * 0.5)
+            ? (kButtonSize * 0.5 + 8.0)
+            : (bounds.size.width - kButtonSize * 0.5 - 8.0);
+        CGFloat snapY = MIN(MAX(self.center.y, minY), maxY);
+
+        [UIView animateWithDuration:0.24
+                              delay:0
+             usingSpringWithDamping:0.82
+              initialSpringVelocity:0.4
+                            options:UIViewAnimationOptionCurveEaseOut
+                         animations:^{
+            self.center = CGPointMake(snapX, snapY);
+        } completion:^(BOOL finished) {
+            MVIConfig *cfg = [MVIConfig shared];
+            cfg.floatingX = snapX;
+            cfg.floatingY = snapY;
+            cfg.hasSavedFloatingPosition = YES;
+        }];
+    }
+}
+
+@end

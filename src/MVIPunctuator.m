@@ -1,0 +1,365 @@
+#import "MVIPunctuator.h"
+
+static BOOL MVIEndsWithPunctuation(NSString *s) {
+    NSString *trimmed = [s stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (trimmed.length == 0) return YES;
+    unichar c = [trimmed characterAtIndex:trimmed.length - 1];
+    return (c == '.' || c == ',' || c == '?' || c == '!' || c == ':' || c == ';' || c == ')' || c == '"');
+}
+
+static BOOL MVIContainsBoundaryWord(NSString *text, NSArray<NSString *> *words) {
+    for (NSString *w in words) {
+        if ([text isEqualToString:w]) return YES;
+        NSString *suffix = [@" " stringByAppendingString:w];
+        if ([text hasSuffix:suffix]) return YES;
+    }
+    return NO;
+}
+
+static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
+    for (NSString *p in prefixes) {
+        if ([text isEqualToString:p]) return YES;
+        NSString *withSpace = [p stringByAppendingString:@" "];
+        if ([text hasPrefix:withSpace]) return YES;
+    }
+    return NO;
+}
+
+@implementation MVIPunctuator
+
++ (NSString *)normalizeClause:(NSString *)clause {
+    NSString *n = [[clause precomposedStringWithCanonicalMapping]
+                   stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    n = [n lowercaseStringWithLocale:[NSLocale localeWithLocaleIdentifier:@"vi_VN"]];
+    while ([n containsString:@"  "]) {
+        n = [n stringByReplacingOccurrencesOfString:@"  " withString:@" "];
+    }
+    return n;
+}
+
++ (BOOL)isQuestionClause:(NSString *)clause language:(MVILanguage)language {
+    NSString *c = [self normalizeClause:clause];
+    if (c.length == 0) return NO;
+    // Strip trailing filler punctuation if caller passed raw text
+    while (c.length > 0 && [@".,;:" containsString:[c substringFromIndex:c.length - 1]]) {
+        c = [[c substringToIndex:c.length - 1]
+             stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    }
+    if (c.length == 0) return NO;
+
+    if (language == MVILanguageEN) {
+        NSArray<NSString *> *enStarters = @[
+            @"who", @"what", @"when", @"where", @"why", @"how",
+            @"is", @"are", @"am", @"was", @"were",
+            @"do", @"does", @"did",
+            @"can", @"could", @"will", @"would", @"shall", @"should",
+            @"have", @"has", @"had", @"may", @"might"
+        ];
+        NSArray<NSString *> *enEndings = @[
+            @"right", @"correct", @"okay", @"ok", @"isn't it", @"aren't you",
+            @"don't you", @"doesn't it", @"can't you", @"won't you", @"didn't you"
+        ];
+        if (MVIStartsWithAny(c, enStarters)) return YES;
+        if (MVIContainsBoundaryWord(c, enEndings) && [c containsString:@" "]) return YES;
+        return NO;
+    }
+
+    // Vietnamese question heuristics
+    NSArray<NSString *> *viEndings = @[
+        @"phải không", @"đúng không", @"được không", @"có không",
+        @"có phải không", @"làm sao", @"thế nào", @"như thế nào", @"ra sao",
+        @"bao nhiêu", @"bao giờ", @"lúc nào", @"khi nào", @"ở đâu",
+        @"tại sao", @"vì sao", @"cái gì", @"chuyện gì", @"điều gì",
+        @"không", @"chưa", @"chăng", @"hả", @"hở", @"nhỉ", @"chứ",
+        @"à", @"đâu", @"sao", @"gì", @"mấy", @"nào", @"ai"
+    ];
+
+    NSArray<NSString *> *viStarters = @[
+        @"tại sao", @"vì sao", @"làm sao", @"bao nhiêu", @"bao giờ",
+        @"khi nào", @"lúc nào", @"ở đâu", @"có phải", @"cho hỏi",
+        @"hỏi chút", @"hỏi tí", @"ai biết", @"có ai"
+    ];
+
+    // Guard false positives where ending word is part of a common statement phrase.
+    NSArray<NSString *> *falsePositiveEndings = @[
+        @"làm gì", @"không có gì", @"có gì", @"một chút nào",
+        @"hôm nào", @"lúc nào", @"chẳng sao", @"không sao", @"chưa sao"
+    ];
+
+    // "có phải ... không / chưa" or clear interrogative starter always counts as question
+    if (MVIStartsWithAny(c, viStarters)) {
+        if ([c hasPrefix:@"hôm nào "] || [c hasPrefix:@"lúc nào "]) {
+            return MVIContainsBoundaryWord(c, @[@"không", @"chưa", @"nhỉ", @"thế", @"vậy", @"hả", @"à"]);
+        }
+        return YES;
+    }
+
+    if (MVIContainsBoundaryWord(c, viEndings)) {
+        // Avoid forcing '?' on single short words like "ai", "không", "sao", "gì" unless clearly standalone question
+        if ([c isEqualToString:@"à"] || [c isEqualToString:@"hả"] || [c isEqualToString:@"sao"] ||
+            [c isEqualToString:@"gì"] || [c isEqualToString:@"đâu"]) {
+            return YES;
+        }
+        if (MVIContainsBoundaryWord(c, falsePositiveEndings)) {
+            if ([c hasSuffix:@"không sao"] || [c hasSuffix:@"chẳng sao"] || [c hasSuffix:@"không có gì"]) {
+                return NO;
+            }
+        }
+        // "thế" / "vậy" with question words inside
+        return YES;
+    }
+
+    if ([c containsString:@" không "] && ([c hasSuffix:@"ạ"] || [c hasSuffix:@"nhé"] || [c hasSuffix:@"vậy"] || [c hasSuffix:@"thế"] || [c hasSuffix:@"anh"] || [c hasSuffix:@"chị"] || [c hasSuffix:@"em"] || [c hasSuffix:@"bạn"] || [c hasSuffix:@"ơi"])) {
+        return YES;
+    }
+
+    if (([c hasSuffix:@"gì vậy"] || [c hasSuffix:@"gì thế"] || [c hasSuffix:@"đâu vậy"] || [c hasSuffix:@"đâu thế"] || [c hasSuffix:@"sao vậy"] || [c hasSuffix:@"sao thế"] || [c hasSuffix:@"rồi à"] || [c hasSuffix:@"rồi hả"] || [c hasSuffix:@"chưa vậy"] || [c hasSuffix:@"chưa thế"] || [c hasSuffix:@"không vậy"] || [c hasSuffix:@"không thế"])) {
+        return YES;
+    }
+
+    return NO;
+}
+
++ (NSString *)applySpokenPunctuationCommands:(NSString *)input language:(MVILanguage)language {
+    if (input.length == 0) return @"";
+    NSString *s = [input precomposedStringWithCanonicalMapping];
+
+    NSArray<NSArray<NSString *> *> *rules = nil;
+    if (language == MVILanguageEN) {
+        rules = @[
+            // pattern (regex, case-insensitive) , replacement
+            @[@"\\bquestion\\s+mark\\b", @"?"],
+            @[@"\\bexclamation\\s+(?:mark|point)\\b", @"!"],
+            @[@"\\bfull\\s+stop\\b", @"."],
+            @[@"\\bperiod\\b", @"."],
+            @[@"\\bsemi\\s*-?\\s*colon\\b", @";"],
+            @[@"\\bcolon\\b", @":"],
+            @[@"\\bcomma\\b", @","],
+            @[@"\\bdot\\s+dot\\s+dot\\b", @"..."],
+            @[@"\\bellipsis\\b", @"..."],
+            @[@"\\bnew\\s+paragraph\\b", @"\n\n"],
+            @[@"\\bnew\\s+line\\b", @"\n"],
+            @[@"\\bnewline\\b", @"\n"],
+            @[@"\\bopen\\s+parenthes(?:is|es)\\b", @"("],
+            @[@"\\bclose\\s+parenthes(?:is|es)\\b", @")"],
+            @[@"\\bopen\\s+quote\\b", @"\""],
+            @[@"\\bclose\\s+quote\\b", @"\""],
+            @[@"\\bdash\\b", @" - "],
+            @[@"\\bhyphen\\b", @"-"],
+        ];
+    } else {
+        // Longest / most explicit phrases first so partial words never eat longer phrases.
+        // Avoid converting Vietnamese nouns/verbs such as "chấm công", "chấm điểm",
+        // "nước chấm", "chấm dứt", "chấm bài", "phẩy tay".
+        NSString *wbL = @"(?:^|(?<=[\\s,.;:!?()\"\\n]))";
+        NSString *wbR = @"(?=$|[\\s,.;:!?()\"\\n])";
+
+        rules = @[
+            @[[NSString stringWithFormat:@"%@dấu\\s+chấm\\s+hỏi%@", wbL, wbR], @"?"],
+            @[[NSString stringWithFormat:@"%@chấm\\s+hỏi%@", wbL, wbR], @"?"],
+            @[[NSString stringWithFormat:@"%@dấu\\s+hỏi\\s+chấm%@", wbL, wbR], @"?"],
+            @[[NSString stringWithFormat:@"%@hỏi\\s+chấm%@", wbL, wbR], @"?"],
+            @[[NSString stringWithFormat:@"%@dấu\\s+hỏi%@", wbL, wbR], @"?"],
+
+            @[[NSString stringWithFormat:@"%@dấu\\s+chấm\\s+than%@", wbL, wbR], @"!"],
+            @[[NSString stringWithFormat:@"%@chấm\\s+than%@", wbL, wbR], @"!"],
+            @[[NSString stringWithFormat:@"%@dấu\\s+chấm\\s+cảm%@", wbL, wbR], @"!"],
+            @[[NSString stringWithFormat:@"%@chấm\\s+cảm%@", wbL, wbR], @"!"],
+
+            @[[NSString stringWithFormat:@"%@dấu\\s+chấm\\s+phẩy%@", wbL, wbR], @";"],
+            @[[NSString stringWithFormat:@"%@chấm\\s+phẩy%@", wbL, wbR], @";"],
+
+            @[[NSString stringWithFormat:@"%@dấu\\s+ba\\s+chấm%@", wbL, wbR], @"..."],
+            @[[NSString stringWithFormat:@"%@ba\\s+chấm%@", wbL, wbR], @"..."],
+
+            @[[NSString stringWithFormat:@"%@dấu\\s+hai\\s+chấm%@", wbL, wbR], @":"],
+            @[[NSString stringWithFormat:@"%@hai\\s+chấm%@", wbL, wbR], @":"],
+
+            @[[NSString stringWithFormat:@"%@dấu\\s+chấm\\s+câu%@", wbL, wbR], @"."],
+            @[[NSString stringWithFormat:@"%@chấm\\s+câu%@", wbL, wbR], @"."],
+            @[[NSString stringWithFormat:@"%@dấu\\s+chấm%@", wbL, wbR], @"."],
+            @[[NSString stringWithFormat:@"%@dấu\\s+phẩy%@", wbL, wbR], @","],
+            @[[NSString stringWithFormat:@"%@hô\\s+phẩy%@", wbL, wbR], @","],
+
+            @[[NSString stringWithFormat:@"%@xuống\\s+dòng%@", wbL, wbR], @"\n"],
+            @[[NSString stringWithFormat:@"%@dòng\\s+mới%@", wbL, wbR], @"\n"],
+            @[[NSString stringWithFormat:@"%@mở\\s+ngoặc\\s+kép%@", wbL, wbR], @"\""],
+            @[[NSString stringWithFormat:@"%@đóng\\s+ngoặc\\s+kép%@", wbL, wbR], @"\""],
+            @[[NSString stringWithFormat:@"%@mở\\s+ngoặc%@", wbL, wbR], @"("],
+            @[[NSString stringWithFormat:@"%@đóng\\s+ngoặc%@", wbL, wbR], @")"],
+            @[[NSString stringWithFormat:@"%@dấu\\s+gạch\\s+ngang%@", wbL, wbR], @" - "],
+            @[[NSString stringWithFormat:@"%@gạch\\s+ngang%@", wbL, wbR], @" - "],
+
+            // Standalone "chấm" — skip common Vietnamese compound words before/after.
+            @[[NSString stringWithFormat:@"(?<!nước\\s)(?<!mắm\\s)(?<!đồ\\s)(?<!gia\\s)(?<!tương\\s)(?<!muối\\s)(?<!được\\s)(?<!bị\\s)%@chấm(?!\\s+(?:công|điểm|bài|dứt|mút|thi|hỏi|than|cảm|phẩy|nước|mắm|muối|ớt|tương|cà|đỏ|đen|bi))%@", wbL, wbR], @"."],
+
+            // Standalone "phẩy" — skip "phẩy tay", "phẩy lông", "phẩy bụi", "phẩy nước", "dấy phẩy".
+            @[[NSString stringWithFormat:@"%@phẩy(?!\\s+(?:tay|lông|bụi|nước|gió|quạt))%@", wbL, wbR], @","],
+        ];
+    }
+
+    for (NSArray<NSString *> *rule in rules) {
+        NSError *err = nil;
+        NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:rule[0]
+                                                                            options:NSRegularExpressionCaseInsensitive
+                                                                              error:&err];
+        if (re && !err) {
+            s = [re stringByReplacingMatchesInString:s
+                                             options:0
+                                               range:NSMakeRange(0, s.length)
+                                        withTemplate:rule[1]];
+        }
+    }
+    return s;
+}
+
++ (NSString *)cleanupSpacingAndCase:(NSString *)input language:(MVILanguage)language {
+    if (input.length == 0) return @"";
+    NSString *s = input;
+
+    NSArray<NSArray<NSString *> *> *fixes = @[
+        // Collapse horizontal spaces (keep newlines)
+        @[@"[ \\t]{2,}", @" "],
+        // Remove space before punctuation
+        @[@"\\s+([,.;:!?\\)])", @"$1"],
+        // Remove space right after opening paren
+        @[@"\\(\\s+", @"("],
+        // Remove spaces around newline
+        @[@" *\\n *", @"\n"],
+        // Collapse noisy duplicate punctuation while keeping ellipsis "..."
+        @[@",\\s*,+", @","],
+        @[@",\\s*([.?!:;])", @"$1"],
+        @[@"([.?!:;])\\s*,", @"$1"],
+        @[@"\\.{4,}", @"..."],
+        @[@"\\.{2}(?!\\.)", @"."],
+        @[@"\\?{2,}", @"?"],
+        @[@"!{2,}", @"!"],
+        // Ensure single space after punctuation when followed by a word char (Unicode aware)
+        @[@"([,.;:!?])([^\\s,.;:!?\\)\\]\"\\n])", @"$1 $2"],
+        // Preserve spacing after ellipsis if next char is letter/digit
+        @[@"(\\.\\.\\.)([^\\s\\)\\]\"\\n])", @"$1 $2"],
+    ];
+
+    for (NSArray<NSString *> *fix in fixes) {
+        NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:fix[0]
+                                                                            options:0
+                                                                              error:nil];
+        if (re) {
+            s = [re stringByReplacingMatchesInString:s
+                                             options:0
+                                               range:NSMakeRange(0, s.length)
+                                        withTemplate:fix[1]];
+        }
+    }
+
+    s = [s stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+    if (s.length == 0) return @"";
+
+    // Capitalize start of text and first letter after . ? ! or newline (Unicode/Vietnamese safe)
+    NSLocale *locale = [NSLocale localeWithLocaleIdentifier:(language == MVILanguageEN ? @"en_US" : @"vi_VN")];
+    NSCharacterSet *letters = [NSCharacterSet letterCharacterSet];
+    NSMutableString *out = [NSMutableString stringWithCapacity:s.length];
+    BOOL shouldCap = YES;
+
+    NSUInteger idx = 0;
+    while (idx < s.length) {
+        NSRange range = [s rangeOfComposedCharacterSequenceAtIndex:idx];
+        NSString *ch = [s substringWithRange:range];
+        unichar first = [ch characterAtIndex:0];
+
+        if (shouldCap && [letters characterIsMember:first]) {
+            [out appendString:[ch uppercaseStringWithLocale:locale]];
+            shouldCap = NO;
+        } else {
+            [out appendString:ch];
+            if (first == '.' || first == '?' || first == '!' || first == '\n') {
+                shouldCap = YES;
+            } else if (![[NSCharacterSet whitespaceCharacterSet] characterIsMember:first] &&
+                       first != '"' && first != '(') {
+                shouldCap = NO;
+            }
+        }
+        idx = NSMaxRange(range);
+    }
+
+    return [out copy];
+}
+
++ (NSString *)lastClauseFromText:(NSString *)text {
+    NSCharacterSet *delims = [NSCharacterSet characterSetWithCharactersInString:@".?!\n"];
+    NSRange r = [text rangeOfCharacterFromSet:delims options:NSBackwardsSearch];
+    if (r.location == NSNotFound) return text;
+    return [text substringFromIndex:NSMaxRange(r)];
+}
+
++ (NSString *)formatTranscription:(SFTranscription *)transcription
+                         language:(MVILanguage)language
+                          isFinal:(BOOL)isFinal
+                       smartPause:(BOOL)smartPause
+                  commaThreshold:(double)commaThreshold
+                  periodThreshold:(double)periodThreshold {
+    NSArray<SFTranscriptionSegment *> *segments = transcription.segments;
+    if (segments.count == 0) {
+        return [self formatText:transcription.formattedString language:language isFinal:isFinal];
+    }
+
+    NSMutableString *builder = [NSMutableString string];
+    double prevEnd = -1.0;
+
+    for (NSUInteger i = 0; i < segments.count; i++) {
+        SFTranscriptionSegment *seg = segments[i];
+        NSString *word = seg.substring ?: @"";
+        if (word.length == 0) continue;
+
+        if (i > 0 && smartPause && prevEnd >= 0.0) {
+            double gap = seg.timestamp - prevEnd;
+            if (!MVIEndsWithPunctuation(builder)) {
+                if (gap >= periodThreshold) {
+                    NSString *clause = [self lastClauseFromText:builder];
+                    NSString *endMark = [self isQuestionClause:clause language:language] ? @"?" : @".";
+                    [builder appendString:endMark];
+                } else if (gap >= commaThreshold) {
+                    [builder appendString:@","];
+                }
+            }
+        }
+
+        if (builder.length > 0 && ![builder hasSuffix:@" "] && ![builder hasSuffix:@"\n"]) {
+            [builder appendString:@" "];
+        }
+        [builder appendString:word];
+
+        double segEnd = seg.timestamp + MAX(seg.duration, 0.0);
+        if (segEnd > prevEnd) {
+            prevEnd = segEnd;
+        }
+    }
+
+    NSString *result = [self applySpokenPunctuationCommands:builder language:language];
+    result = [self cleanupSpacingAndCase:result language:language];
+
+    if (isFinal && result.length > 0 && !MVIEndsWithPunctuation(result)) {
+        NSString *clause = [self lastClauseFromText:result];
+        NSString *endMark = [self isQuestionClause:clause language:language] ? @"?" : @".";
+        result = [result stringByAppendingString:endMark];
+    }
+
+    return result;
+}
+
++ (NSString *)formatText:(NSString *)rawText
+                language:(MVILanguage)language
+                 isFinal:(BOOL)isFinal {
+    if (rawText.length == 0) return @"";
+    NSString *result = [self applySpokenPunctuationCommands:rawText language:language];
+    result = [self cleanupSpacingAndCase:result language:language];
+
+    if (isFinal && result.length > 0 && !MVIEndsWithPunctuation(result)) {
+        NSString *clause = [self lastClauseFromText:result];
+        NSString *endMark = [self isQuestionClause:clause language:language] ? @"?" : @".";
+        result = [result stringByAppendingString:endMark];
+    }
+    return result;
+}
+
+@end

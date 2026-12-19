@@ -1,0 +1,622 @@
+#import "MVISpeechEngine.h"
+#import "MVIPunctuator.h"
+#import <AVFoundation/AVFoundation.h>
+#import <Speech/Speech.h>
+
+@interface MVISpeechEngine () <AVAudioRecorderDelegate, AVAudioPlayerDelegate>
+@property (nonatomic, assign, readwrite) MVIState state;
+@property (nonatomic, strong, readwrite) NSURL *lastAudioFileURL;
+@property (nonatomic, assign, readwrite) NSTimeInterval lastAudioDuration;
+
+@property (nonatomic, strong) AVAudioEngine *audioEngine;
+@property (nonatomic, strong) SFSpeechRecognizer *speechRecognizer;
+@property (nonatomic, strong) SFSpeechAudioBufferRecognitionRequest *recognitionRequest;
+@property (nonatomic, strong) SFSpeechRecognitionTask *recognitionTask;
+
+@property (nonatomic, strong) AVAudioRecorder *audioRecorder;
+@property (nonatomic, strong) AVAudioPlayer *audioPlayer;
+@property (nonatomic, strong) NSTimer *meterTimer;
+@property (nonatomic, assign) NSTimeInterval sessionStartTime;
+@property (nonatomic, copy) NSString *latestFormattedText;
+@property (nonatomic, assign) BOOL usingWhisperFallback;
+@property (nonatomic, assign) BOOL finalizedOnce;
+@end
+
+@implementation MVISpeechEngine
+
++ (BOOL)hasSpeechRecognitionUsageDescription {
+    id val = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"NSSpeechRecognitionUsageDescription"];
+    return [val isKindOfClass:[NSString class]] && ((NSString *)val).length > 0;
+}
+
++ (BOOL)hasMicrophoneUsageDescription {
+    id val = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"NSMicrophoneUsageDescription"];
+    return [val isKindOfClass:[NSString class]] && ((NSString *)val).length > 0;
+}
+
+- (void)dealloc {
+    [self cancel];
+}
+
+- (void)updateState:(MVIState)state status:(NSString *)status {
+    self.state = state;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self.delegate speechEngine:self didChangeState:state statusText:status];
+    });
+}
+
+- (void)emitError:(NSString *)message needsPlistHelp:(BOOL)needsPlistHelp {
+    self.state = MVIStateIdle;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self.delegate speechEngine:self didFailWithError:message needsPlistHelp:needsPlistHelp];
+        [self.delegate speechEngine:self didChangeState:MVIStateIdle statusText:@"Bấm hoặc bấm giữ để ghi âm"];
+    });
+}
+
+- (void)configureAudioSessionForRecord:(NSError **)error {
+    AVAudioSession *session = [AVAudioSession sharedInstance];
+    AVAudioSessionCategoryOptions opts = AVAudioSessionCategoryOptionDefaultToSpeaker |
+                                         AVAudioSessionCategoryOptionAllowBluetooth;
+    [session setCategory:AVAudioSessionCategoryPlayAndRecord
+                    mode:AVAudioSessionModeMeasurement
+                 options:opts
+                   error:error];
+    if (error && *error) return;
+    [session setActive:YES withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:error];
+}
+
+- (void)deactivateAudioSession {
+    AVAudioSession *session = [AVAudioSession sharedInstance];
+    [session setActive:NO
+           withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation
+                 error:nil];
+}
+
+- (void)startMeterTimer {
+    [self stopMeterTimer];
+    self.sessionStartTime = [NSDate timeIntervalSinceReferenceDate];
+    __weak typeof(self) weakSelf = self;
+    self.meterTimer = [NSTimer scheduledTimerWithTimeInterval:0.06 repeats:YES block:^(NSTimer *timer) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) {
+            [timer invalidate];
+            return;
+        }
+        NSTimeInterval dur = [NSDate timeIntervalSinceReferenceDate] - self.sessionStartTime;
+        float norm = 0.0f;
+        if (self.audioRecorder && self.audioRecorder.isRecording) {
+            [self.audioRecorder updateMeters];
+            float power = [self.audioRecorder averagePowerForChannel:0];
+            norm = powf(10.0f, power / 20.0f);
+            norm = MIN(MAX(norm * 2.4f, 0.0f), 1.0f);
+        }
+        [self.delegate speechEngine:self didUpdateAudioLevel:norm duration:dur];
+    }];
+}
+
+- (void)stopMeterTimer {
+    if (self.meterTimer) {
+        [self.meterTimer invalidate];
+        self.meterTimer = nil;
+    }
+}
+
+#pragma mark - Permissions + Start Entry Points
+
+- (void)ensureMicrophonePermission:(void (^)(BOOL granted))completion {
+    if (![MVISpeechEngine hasMicrophoneUsageDescription]) {
+        completion(NO);
+        return;
+    }
+    AVAudioSession *session = [AVAudioSession sharedInstance];
+    if (session.recordPermission == AVAudioSessionRecordPermissionGranted) {
+        completion(YES);
+        return;
+    }
+    if (session.recordPermission == AVAudioSessionRecordPermissionDenied) {
+        completion(NO);
+        return;
+    }
+    [session requestRecordPermission:^(BOOL granted) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            completion(granted);
+        });
+    }];
+}
+
+- (void)startTextDictation {
+    if (self.state != MVIStateIdle) {
+        [self stop];
+        return;
+    }
+    [self stopPlaybackIfNeeded];
+    self.finalizedOnce = NO;
+    self.latestFormattedText = @"";
+    self.usingWhisperFallback = NO;
+
+    MVIConfig *cfg = [MVIConfig shared];
+    __weak typeof(self) weakSelf = self;
+    [self ensureMicrophonePermission:^(BOOL micGranted) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        if (!micGranted) {
+            [self emitError:@"Chưa được cấp quyền Micro. Vào Cài đặt → Messenger → bật Micro." needsPlistHelp:NO];
+            return;
+        }
+
+        // Critical guard: tccd aborts with SIGABRT if NSSpeechRecognitionUsageDescription is missing.
+        if (![MVISpeechEngine hasSpeechRecognitionUsageDescription]) {
+            if (cfg.sttEndpointURL.length > 0 && cfg.sttApiKey.length > 0) {
+                self.usingWhisperFallback = YES;
+                [self beginAudioRecorderInternalForWhisper:YES];
+            } else {
+                [self emitError:@"Messenger thiếu khóa NSSpeechRecognitionUsageDescription trong Info.plist.\n• Thêm khóa này (dùng scripts/patch_info_plist.sh) để dùng Apple Speech miễn phí, HOẶC\n• Nhập API Key Whisper/Groq trong Cài đặt (nút bánh răng)."
+                 needsPlistHelp:YES];
+            }
+            return;
+        }
+
+        SFSpeechRecognizerAuthorizationStatus status = [SFSpeechRecognizer authorizationStatus];
+        if (status == SFSpeechRecognizerAuthorizationStatusAuthorized) {
+            [self beginAppleSpeechDictation];
+        } else if (status == SFSpeechRecognizerAuthorizationStatusNotDetermined) {
+            [SFSpeechRecognizer requestAuthorization:^(SFSpeechRecognizerAuthorizationStatus authStatus) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (authStatus == SFSpeechRecognizerAuthorizationStatusAuthorized) {
+                        [self beginAppleSpeechDictation];
+                    } else {
+                        [self emitError:@"Chưa cấp quyền Nhận dạng giọng nói. Vào Cài đặt → Messenger → bật Nhận dạng giọng nói."
+                         needsPlistHelp:NO];
+                    }
+                });
+            }];
+        } else {
+            [self emitError:@"Quyền Nhận dạng giọng nói đang tắt. Vào Cài đặt → Messenger để bật lại."
+             needsPlistHelp:NO];
+        }
+    }];
+}
+
+- (void)beginAppleSpeechDictation {
+    MVIConfig *cfg = [MVIConfig shared];
+    NSLocale *locale = [NSLocale localeWithLocaleIdentifier:[cfg localeIdentifier]];
+    self.speechRecognizer = [[SFSpeechRecognizer alloc] initWithLocale:locale];
+
+    if (!self.speechRecognizer || !self.speechRecognizer.isAvailable) {
+        if (cfg.sttEndpointURL.length > 0 && cfg.sttApiKey.length > 0) {
+            self.usingWhisperFallback = YES;
+            [self beginAudioRecorderInternalForWhisper:YES];
+            return;
+        }
+        NSString *msg = (cfg.language == MVILanguageVI)
+            ? @"Apple Speech (vi-VN) hiện không khả dụng. Kiểm tra mạng hoặc cấu hình Whisper API."
+            : @"Apple Speech (en-US) is currently unavailable. Check network or Whisper API.";
+        [self emitError:msg needsPlistHelp:NO];
+        return;
+    }
+
+    NSError *sessionErr = nil;
+    [self configureAudioSessionForRecord:&sessionErr];
+    if (sessionErr) {
+        [self emitError:[NSString stringWithFormat:@"Lỗi AudioSession: %@", sessionErr.localizedDescription]
+         needsPlistHelp:NO];
+        return;
+    }
+
+    self.audioEngine = [[AVAudioEngine alloc] init];
+    AVAudioInputNode *inputNode = self.audioEngine.inputNode;
+    AVAudioFormat *recordingFormat = [inputNode outputFormatForBus:0];
+    if (!recordingFormat || recordingFormat.sampleRate <= 0 || recordingFormat.channelCount == 0) {
+        [self emitError:@"Không lấy được định dạng micro. Thử đóng/mở lại Messenger." needsPlistHelp:NO];
+        [self deactivateAudioSession];
+        return;
+    }
+
+    self.recognitionRequest = [[SFSpeechAudioBufferRecognitionRequest alloc] init];
+    self.recognitionRequest.shouldReportPartialResults = YES;
+    if (@available(iOS 13.0, *)) {
+        if (cfg.preferOnDevice && self.speechRecognizer.supportsOnDeviceRecognition) {
+            self.recognitionRequest.requiresOnDeviceRecognition = YES;
+        }
+    }
+    if (@available(iOS 16.0, *)) {
+        // Keep punctuation from Apple's recognizer as baseline, enhanced by MVIPunctuator.
+        self.recognitionRequest.addsPunctuation = YES;
+    }
+
+    MVILanguage activeLang = cfg.language;
+    BOOL smartPause = cfg.smartPausePunctuation;
+    double commaTh = cfg.commaPauseThreshold;
+    double periodTh = cfg.periodPauseThreshold;
+
+    __weak typeof(self) weakSelf = self;
+    @try {
+        [inputNode removeTapOnBus:0];
+        [inputNode installTapOnBus:0
+                        bufferSize:1024
+                            format:recordingFormat
+                             block:^(AVAudioPCMBuffer *buffer, AVAudioTime *when) {
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            [self.recognitionRequest appendAudioPCMBuffer:buffer];
+
+            // Compute RMS for live ring pulse animation.
+            if (buffer.floatChannelData && buffer.frameLength > 0) {
+                float *data = buffer.floatChannelData[0];
+                float sum = 0.0f;
+                AVAudioFrameCount len = buffer.frameLength;
+                for (AVAudioFrameCount i = 0; i < len; i++) {
+                    sum += data[i] * data[i];
+                }
+                float rms = sqrtf(sum / (float)len);
+                float norm = MIN(MAX(rms * 6.5f, 0.0f), 1.0f);
+                NSTimeInterval dur = [NSDate timeIntervalSinceReferenceDate] - self.sessionStartTime;
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (self.state == MVIStateListening) {
+                        [self.delegate speechEngine:self didUpdateAudioLevel:norm duration:dur];
+                    }
+                });
+            }
+        }];
+    } @catch (NSException *ex) {
+        [self cleanupAppleSpeech];
+        [self emitError:[NSString stringWithFormat:@"Lỗi mở Micro: %@", ex.reason ?: @"unknown"] needsPlistHelp:NO];
+        return;
+    }
+
+    self.sessionStartTime = [NSDate timeIntervalSinceReferenceDate];
+    [self.audioEngine prepare];
+    NSError *startErr = nil;
+    [self.audioEngine startAndReturnError:&startErr];
+    if (startErr) {
+        [self cleanupAppleSpeech];
+        [self emitError:[NSString stringWithFormat:@"Không khởi động được AudioEngine: %@", startErr.localizedDescription]
+         needsPlistHelp:NO];
+        return;
+    }
+
+    NSString *status = (activeLang == MVILanguageVI) ? @"Đang nghe... (VI)" : @"Listening... (EN)";
+    [self updateState:MVIStateListening status:status];
+
+    self.recognitionTask = [self.speechRecognizer recognitionTaskWithRequest:self.recognitionRequest
+                                                               resultHandler:^(SFSpeechRecognitionResult *result, NSError *error) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+
+        if (result) {
+            BOOL isFinal = result.isFinal;
+            NSString *formatted = [MVIPunctuator formatTranscription:result.bestTranscription
+                                                            language:activeLang
+                                                             isFinal:isFinal
+                                                          smartPause:smartPause
+                                                      commaThreshold:commaTh
+                                                     periodThreshold:periodTh];
+            self.latestFormattedText = formatted;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self.delegate speechEngine:self didUpdateTranscript:formatted isFinal:isFinal];
+            });
+            if (isFinal) {
+                self.finalizedOnce = YES;
+                [self cleanupAppleSpeech];
+                [self updateState:MVIStateIdle status:@"Bấm hoặc bấm giữ để ghi âm"];
+                return;
+            }
+        }
+
+        if (error) {
+            BOOL wasFinal = self.finalizedOnce;
+            NSString *fallbackText = self.latestFormattedText ?: @"";
+            [self cleanupAppleSpeech];
+            if (wasFinal) return;
+
+            // Code 1110 = no speech detected, 216 / 203 = cancelled/stopped cleanly.
+            if (fallbackText.length > 0) {
+                NSString *finalized = [MVIPunctuator formatText:fallbackText language:activeLang isFinal:YES];
+                self.finalizedOnce = YES;
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [self.delegate speechEngine:self didUpdateTranscript:finalized isFinal:YES];
+                });
+                [self updateState:MVIStateIdle status:@"Bấm hoặc bấm giữ để ghi âm"];
+            } else if (error.code == 1110 || error.code == 216 || error.code == 203 || error.code == 301) {
+                [self updateState:MVIStateIdle status:@"Không nghe rõ, thử lại"];
+            } else {
+                [self emitError:[NSString stringWithFormat:@"Lỗi nhận dạng: %@", error.localizedDescription]
+                 needsPlistHelp:NO];
+            }
+        }
+    }];
+}
+
+- (void)cleanupAppleSpeech {
+    if (self.audioEngine) {
+        if (self.audioEngine.isRunning) {
+            [self.audioEngine stop];
+        }
+        @try {
+            [self.audioEngine.inputNode removeTapOnBus:0];
+        } @catch (NSException *ignored) {}
+        self.audioEngine = nil;
+    }
+    if (self.recognitionRequest) {
+        [self.recognitionRequest endAudio];
+        self.recognitionRequest = nil;
+    }
+    if (self.recognitionTask) {
+        [self.recognitionTask cancel];
+        self.recognitionTask = nil;
+    }
+    [self deactivateAudioSession];
+}
+
+#pragma mark - Audio Recording (Voice Note & Whisper Fallback)
+
+- (void)startAudioRecording {
+    if (self.state != MVIStateIdle) {
+        [self stop];
+        return;
+    }
+    [self stopPlaybackIfNeeded];
+    self.usingWhisperFallback = NO;
+
+    __weak typeof(self) weakSelf = self;
+    [self ensureMicrophonePermission:^(BOOL micGranted) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        if (!micGranted) {
+            [self emitError:@"Chưa được cấp quyền Micro. Vào Cài đặt → Messenger → bật Micro." needsPlistHelp:NO];
+            return;
+        }
+        [self beginAudioRecorderInternalForWhisper:NO];
+    }];
+}
+
+- (void)beginAudioRecorderInternalForWhisper:(BOOL)forWhisper {
+    NSError *sessionErr = nil;
+    [self configureAudioSessionForRecord:&sessionErr];
+    if (sessionErr) {
+        [self emitError:[NSString stringWithFormat:@"Lỗi AudioSession: %@", sessionErr.localizedDescription]
+         needsPlistHelp:NO];
+        return;
+    }
+
+    NSString *fileName = [NSString stringWithFormat:@"mvi_voice_%lld.m4a",
+                          (long long)([[NSDate date] timeIntervalSince1970] * 1000)];
+    NSURL *url = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:fileName]];
+
+    NSDictionary *settings = @{
+        AVFormatIDKey: @(kAudioFormatMPEG4AAC),
+        AVSampleRateKey: forWhisper ? @16000.0 : @44100.0,
+        AVNumberOfChannelsKey: @1,
+        AVEncoderBitRateKey: forWhisper ? @32000 : @64000,
+        AVEncoderAudioQualityKey: @(AVAudioQualityHigh),
+    };
+
+    NSError *recErr = nil;
+    self.audioRecorder = [[AVAudioRecorder alloc] initWithURL:url settings:settings error:&recErr];
+    if (recErr || !self.audioRecorder) {
+        [self deactivateAudioSession];
+        [self emitError:[NSString stringWithFormat:@"Lỗi ghi âm: %@", recErr.localizedDescription ?: @"unknown"]
+         needsPlistHelp:NO];
+        return;
+    }
+
+    self.audioRecorder.delegate = self;
+    self.audioRecorder.meteringEnabled = YES;
+    [self.audioRecorder prepareToRecord];
+    if (![self.audioRecorder record]) {
+        self.audioRecorder = nil;
+        [self deactivateAudioSession];
+        [self emitError:@"Không thể bắt đầu ghi âm." needsPlistHelp:NO];
+        return;
+    }
+
+    self.lastAudioFileURL = url;
+    [self startMeterTimer];
+    NSString *status = forWhisper
+        ? ([MVIConfig shared].language == MVILanguageVI ? @"Đang nghe... (VI · API)" : @"Listening... (EN · API)")
+        : @"Đang ghi âm...";
+    [self updateState:(forWhisper ? MVIStateListening : MVIStateRecordingAudio) status:status];
+}
+
+#pragma mark - Stop / Cancel
+
+- (void)stop {
+    if (self.state == MVIStateIdle) return;
+
+    if (self.audioRecorder) {
+        NSTimeInterval dur = [NSDate timeIntervalSinceReferenceDate] - self.sessionStartTime;
+        self.lastAudioDuration = MAX(dur, 0.0);
+        NSURL *url = self.audioRecorder.url;
+        [self stopMeterTimer];
+        [self.audioRecorder stop];
+        self.audioRecorder = nil;
+        [self deactivateAudioSession];
+
+        if (self.usingWhisperFallback) {
+            self.usingWhisperFallback = NO;
+            [self uploadAudioToWhisperEndpoint:url];
+        } else {
+            self.lastAudioFileURL = url;
+            [self updateState:MVIStateIdle status:@"Đã lưu bản ghi âm"];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self.delegate speechEngine:self didFinishAudioRecording:url duration:self.lastAudioDuration];
+            });
+        }
+        return;
+    }
+
+    if (self.audioEngine || self.recognitionRequest) {
+        // Stop capturing audio and signal endOfAudio so Apple finalizes cleanly.
+        if (self.audioEngine.isRunning) {
+            [self.audioEngine stop];
+        }
+        @try {
+            [self.audioEngine.inputNode removeTapOnBus:0];
+        } @catch (NSException *ignored) {}
+        [self.recognitionRequest endAudio];
+
+        NSString *partial = self.latestFormattedText ?: @"";
+        MVILanguage lang = [MVIConfig shared].language;
+        [self updateState:MVIStateTranscribing status:@"Đang hoàn thiện văn bản..."];
+
+        // Safety timer: finalize with last partial if Apple's callback stalls.
+        __weak typeof(self) weakSelf = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self || self.finalizedOnce || self.state != MVIStateTranscribing) return;
+            self.finalizedOnce = YES;
+            NSString *finalText = [MVIPunctuator formatText:(self.latestFormattedText.length > 0 ? self.latestFormattedText : partial)
+                                                   language:lang
+                                                    isFinal:YES];
+            [self cleanupAppleSpeech];
+            if (finalText.length > 0) {
+                [self.delegate speechEngine:self didUpdateTranscript:finalText isFinal:YES];
+            }
+            [self updateState:MVIStateIdle status:@"Bấm hoặc bấm giữ để ghi âm"];
+        });
+    }
+}
+
+- (void)cancel {
+    [self stopMeterTimer];
+    [self stopPlaybackIfNeeded];
+    self.finalizedOnce = YES;
+    self.usingWhisperFallback = NO;
+
+    if (self.audioRecorder) {
+        NSURL *url = self.audioRecorder.url;
+        [self.audioRecorder stop];
+        self.audioRecorder = nil;
+        if (url) {
+            [[NSFileManager defaultManager] removeItemAtURL:url error:nil];
+        }
+        [self deactivateAudioSession];
+    }
+    [self cleanupAppleSpeech];
+    [self updateState:MVIStateIdle status:@"Bấm hoặc bấm giữ để ghi âm"];
+}
+
+#pragma mark - Whisper / OpenAI-Compatible Multipart Fallback
+
+- (void)uploadAudioToWhisperEndpoint:(NSURL *)audioURL {
+    MVIConfig *cfg = [MVIConfig shared];
+    NSData *audioData = [NSData dataWithContentsOfURL:audioURL];
+    if (!audioData || audioData.length < 256) {
+        [self emitError:@"Bản ghi quá ngắn, hãy nói lại." needsPlistHelp:NO];
+        return;
+    }
+
+    NSURL *endpoint = [NSURL URLWithString:cfg.sttEndpointURL];
+    if (!endpoint) {
+        [self emitError:@"STT Endpoint URL không hợp lệ." needsPlistHelp:NO];
+        return;
+    }
+
+    MVILanguage lang = cfg.language;
+    [self updateState:MVIStateTranscribing status:@"Đang chuyển giọng nói..."];
+
+    NSString *boundary = [NSString stringWithFormat:@"----MVI%@", NSUUID.UUID.UUIDString];
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:endpoint];
+    req.HTTPMethod = @"POST";
+    req.timeoutInterval = 30.0;
+    [req setValue:[NSString stringWithFormat:@"multipart/form-data; boundary=%@", boundary]
+forHTTPHeaderField:@"Content-Type"];
+    if (cfg.sttApiKey.length > 0) {
+        [req setValue:[NSString stringWithFormat:@"Bearer %@", cfg.sttApiKey]
+   forHTTPHeaderField:@"Authorization"];
+    }
+
+    NSMutableData *body = [NSMutableData data];
+    void (^appendField)(NSString *, NSString *) = ^(NSString *name, NSString *value) {
+        [body appendData:[[NSString stringWithFormat:@"--%@\r\n", boundary] dataUsingEncoding:NSUTF8StringEncoding]];
+        [body appendData:[[NSString stringWithFormat:@"Content-Disposition: form-data; name=\"%@\"\r\n\r\n%@\r\n", name, value]
+                          dataUsingEncoding:NSUTF8StringEncoding]];
+    };
+
+    appendField(@"model", cfg.sttModel);
+    appendField(@"language", [cfg shortLanguageCode]);
+    appendField(@"response_format", @"json");
+    if (lang == MVILanguageVI) {
+        appendField(@"prompt", @"Xin chào, hôm nay bạn khỏe không? Vâng, cảm ơn bạn nhiều nhé.");
+    }
+
+    [body appendData:[[NSString stringWithFormat:@"--%@\r\n", boundary] dataUsingEncoding:NSUTF8StringEncoding]];
+    [body appendData:[@"Content-Disposition: form-data; name=\"file\"; filename=\"audio.m4a\"\r\n"
+                      dataUsingEncoding:NSUTF8StringEncoding]];
+    [body appendData:[@"Content-Type: audio/mp4\r\n\r\n" dataUsingEncoding:NSUTF8StringEncoding]];
+    [body appendData:audioData];
+    [body appendData:[[NSString stringWithFormat:@"\r\n--%@--\r\n", boundary] dataUsingEncoding:NSUTF8StringEncoding]];
+    req.HTTPBody = body;
+
+    __weak typeof(self) weakSelf = self;
+    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:req
+                                                                 completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        [[NSFileManager defaultManager] removeItemAtURL:audioURL error:nil];
+
+        if (err) {
+            [self emitError:[NSString stringWithFormat:@"Lỗi mạng STT: %@", err.localizedDescription] needsPlistHelp:NO];
+            return;
+        }
+        NSHTTPURLResponse *http = (NSHTTPURLResponse *)resp;
+        if (http && (http.statusCode < 200 || http.statusCode >= 300)) {
+            NSString *raw = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] ?: @"";
+            NSString *shortRaw = raw.length > 140 ? [raw substringToIndex:140] : raw;
+            [self emitError:[NSString stringWithFormat:@"STT HTTP %ld: %@", (long)http.statusCode, shortRaw] needsPlistHelp:NO];
+            return;
+        }
+        NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        NSString *text = [json isKindOfClass:[NSDictionary class]] ? json[@"text"] : nil;
+        if (![text isKindOfClass:[NSString class]] || text.length == 0) {
+            [self emitError:@"Không nhận được nội dung văn bản từ STT." needsPlistHelp:NO];
+            return;
+        }
+        NSString *formatted = [MVIPunctuator formatText:text language:lang isFinal:YES];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self.delegate speechEngine:self didUpdateTranscript:formatted isFinal:YES];
+        });
+        [self updateState:MVIStateIdle status:@"Bấm hoặc bấm giữ để ghi âm"];
+    }];
+    [task resume];
+}
+
+#pragma mark - Playback
+
+- (void)stopPlaybackIfNeeded {
+    if (self.audioPlayer) {
+        [self.audioPlayer stop];
+        self.audioPlayer = nil;
+    }
+}
+
+- (void)togglePlaybackLastAudioWithCompletion:(void (^_Nullable)(BOOL playing))completion {
+    if (self.audioPlayer && self.audioPlayer.isPlaying) {
+        [self stopPlaybackIfNeeded];
+        if (completion) completion(NO);
+        return;
+    }
+    if (!self.lastAudioFileURL || ![[NSFileManager defaultManager] fileExistsAtPath:self.lastAudioFileURL.path]) {
+        if (completion) completion(NO);
+        return;
+    }
+    NSError *err = nil;
+    AVAudioSession *session = [AVAudioSession sharedInstance];
+    [session setCategory:AVAudioSessionCategoryPlayback error:nil];
+    [session setActive:YES error:nil];
+    self.audioPlayer = [[AVAudioPlayer alloc] initWithContentsOfURL:self.lastAudioFileURL error:&err];
+    if (err || !self.audioPlayer) {
+        if (completion) completion(NO);
+        return;
+    }
+    self.audioPlayer.delegate = self;
+    [self.audioPlayer play];
+    if (completion) completion(YES);
+}
+
+- (void)audioPlayerDidFinishPlaying:(AVAudioPlayer *)player successfully:(BOOL)flag {
+    self.audioPlayer = nil;
+    [self deactivateAudioSession];
+}
+
+@end

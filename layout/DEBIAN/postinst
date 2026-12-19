@@ -1,0 +1,22 @@
+#!/bin/sh
+set -e
+
+KEY="NSSpeechRecognitionUsageDescription"
+DESC="MessengerVoiceVI sử dụng nhận dạng giọng nói để chuyển lời nói tiếng Việt/Anh thành văn bản."
+
+for plist in /var/containers/Bundle/Application/*/Messenger.app/Info.plist; do
+    [ -f "$plist" ] || continue
+    if command -v plutil >/dev/null 2>&1; then
+        if ! plutil -key "$KEY" "$plist" >/dev/null 2>&1; then
+            plutil -key "$KEY" -string "$DESC" "$plist" >/dev/null 2>&1 || true
+            echo "[MessengerVoiceVI] Added $KEY to $plist"
+        fi
+    elif command -v /usr/libexec/PlistBuddy >/dev/null 2>&1; then
+        if ! /usr/libexec/PlistBuddy -c "Print :$KEY" "$plist" >/dev/null 2>&1; then
+            /usr/libexec/PlistBuddy -c "Add :$KEY string $DESC" "$plist" >/dev/null 2>&1 || true
+            echo "[MessengerVoiceVI] Added $KEY to $plist"
+        fi
+    fi
+done
+
+exit 0
