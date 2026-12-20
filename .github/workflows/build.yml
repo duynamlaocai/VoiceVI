@@ -58,22 +58,22 @@ jobs:
           bzip2 -c Packages > Packages.bz2
           cat <<'EOF' > Release
           Origin: Neon Bench
-          Label: VoiceVI
+          Label: Voice (Roothide)
           Suite: stable
           Version: 1.0
           Codename: ios
           Architectures: iphoneos-arm64 iphoneos-arm64e
           Components: main
-          Description: VoiceVI RootHide Sileo Repo
+          Description: Voice (Roothide) Sileo Repo
           EOF
           cat <<'EOF' > index.html
           <!doctype html>
           <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-          <title>VoiceVI Sileo Repo</title>
+          <title>Voice (Roothide) Sileo Repo</title>
           <style>body{font-family:-apple-system,sans-serif;background:#111;color:#eee;text-align:center;padding:40px 20px;}
           a.btn{display:inline-block;margin-top:20px;padding:14px 24px;background:#00d4aa;color:#000;text-decoration:none;border-radius:12px;font-weight:700;}</style>
           </head><body>
-          <h2>VoiceVI (RootHide)</h2>
+          <h2>Voice (Roothide)</h2>
           <p>Auto-show voice mic whenever keyboard opens</p>
           <a class="btn" href="sileo://source/https://duynamlaocai.github.io/VoiceVI/">Thêm vào Sileo</a>
           </body></html>
