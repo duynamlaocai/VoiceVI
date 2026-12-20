@@ -103,51 +103,49 @@ static const CGFloat kButtonSize = 48.0;
     self.langBadge.backgroundColor = accent;
 }
 
-- (CGFloat)highestVisibleWindowLevel {
-    CGFloat maxLevel = 10000005.0;
-    for (UIWindow *w in UIApplication.sharedApplication.windows) {
-        if (w != self.overlayWindow && !w.hidden) {
-            maxLevel = MAX(maxLevel, w.windowLevel);
+- (NSArray<UIWindow *> *)allKnownWindows {
+    NSMutableOrderedSet<UIWindow *> *set = [NSMutableOrderedSet orderedSet];
+    SEL allWinSel = NSSelectorFromString(@"allWindowsIncludingInternalWindows:onlyVisibleWindows:");
+    if ([UIWindow respondsToSelector:allWinSel]) {
+        typedef NSArray<UIWindow *> *(*AllWinFn)(id, SEL, BOOL, BOOL);
+        AllWinFn fn = (AllWinFn)[UIWindow methodForSelector:allWinSel];
+        NSArray<UIWindow *> *internalWins = fn([UIWindow class], allWinSel, YES, YES);
+        if ([internalWins isKindOfClass:[NSArray class]]) {
+            [set addObjectsFromArray:internalWins];
         }
+    }
+    if (UIApplication.sharedApplication.windows.count > 0) {
+        [set addObjectsFromArray:UIApplication.sharedApplication.windows];
     }
     if (@available(iOS 13.0, *)) {
         for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
             if ([scene isKindOfClass:[UIWindowScene class]]) {
-                for (UIWindow *w in ((UIWindowScene *)scene).windows) {
-                    if (w != self.overlayWindow && !w.hidden) {
-                        maxLevel = MAX(maxLevel, w.windowLevel);
-                    }
-                }
+                [set addObjectsFromArray:((UIWindowScene *)scene).windows];
             }
+        }
+    }
+    return set.array;
+}
+
+- (CGFloat)highestVisibleWindowLevel {
+    CGFloat maxLevel = 10000005.0;
+    for (UIWindow *w in [self allKnownWindows]) {
+        if (w != self.overlayWindow && !w.hidden) {
+            maxLevel = MAX(maxLevel, w.windowLevel);
         }
     }
     return maxLevel;
 }
 
 - (UIWindow *)activeKeyboardWindow {
-    UIWindow *textEffects = nil;
-    NSMutableArray<UIWindow *> *all = [NSMutableArray array];
-    if (UIApplication.sharedApplication.windows.count > 0) {
-        [all addObjectsFromArray:UIApplication.sharedApplication.windows];
-    }
-    if (@available(iOS 13.0, *)) {
-        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
-            if ([scene isKindOfClass:[UIWindowScene class]]) {
-                [all addObjectsFromArray:((UIWindowScene *)scene).windows];
-            }
-        }
-    }
-    for (UIWindow *w in all) {
+    for (UIWindow *w in [self allKnownWindows]) {
         if (w == self.overlayWindow || w.hidden || w.bounds.size.height <= 0) continue;
         NSString *cls = NSStringFromClass([w class]);
         if ([cls isEqualToString:@"UIRemoteKeyboardWindow"]) {
             return w;
         }
-        if ([cls isEqualToString:@"UITextEffectsWindow"] && !textEffects) {
-            textEffects = w;
-        }
     }
-    return textEffects;
+    return nil;
 }
 
 - (void)raiseOverlayAboveAllWindows {

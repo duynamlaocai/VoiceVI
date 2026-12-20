@@ -106,7 +106,8 @@ static void MVITweakInit(void) {
     if ([bundleID hasPrefix:@"com.apple.springboard"] ||
         [bundleID hasPrefix:@"com.apple.backboardd"] ||
         [bundleID hasPrefix:@"com.apple.mediaserverd"] ||
-        [bundleID hasPrefix:@"vn.com.vng.labankey"]) {
+        [bundleID hasPrefix:@"vn.com.vng.labankey"] ||
+        [bundleID hasPrefix:@"vn.com.vng.zalo"]) {
         return;
     }
 
