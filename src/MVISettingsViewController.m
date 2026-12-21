@@ -12,9 +12,9 @@ typedef NS_ENUM(NSInteger, MVISettingsSection) {
 };
 
 typedef NS_ENUM(NSInteger, MVIToggleRow) {
-    MVIToggleRowAutoHideKb = 0,
-    MVIToggleRowAutoInsert = 1,
-    MVIToggleRowSmartPunct = 2,
+    MVIToggleRowSmartPunct = 0,
+    MVIToggleRowAutoHideKb = 1,
+    MVIToggleRowAutoInsert = 2,
     MVIToggleRowHabitMem   = 3,
     MVIToggleRowOnDevice   = 4,
     MVIToggleRowCount      = 5,
@@ -67,7 +67,7 @@ typedef NS_ENUM(NSInteger, MVIActionRow) {
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    return (section == MVISettingsSectionToggles) ? @"Tùy chọn hoạt động" : @"Dữ liệu & API";
+    return (section == MVISettingsSectionToggles) ? @"Dấu tự động & Tùy chọn" : @"Dữ liệu & API";
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
@@ -106,7 +106,7 @@ typedef NS_ENUM(NSInteger, MVIActionRow) {
                 sw.on = cfg.autoInsertOnStop;
                 break;
             case MVIToggleRowSmartPunct:
-                cell.textLabel.text = @"Tự động dấu câu (, . ?)";
+                cell.textLabel.text = @"Dấu tự động (, . ?)";
                 sw.on = cfg.smartPausePunctuation;
                 break;
             case MVIToggleRowHabitMem:

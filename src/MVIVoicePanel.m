@@ -119,8 +119,7 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     self.langVIButton = [self makePillButton:@"VI" action:@selector(didTapVI)];
     self.langENButton = [self makePillButton:@"EN" action:@selector(didTapEN)];
     self.smartPunctButton = [self makePillButton:@"Dấu tự động" action:@selector(didTapSmartPunct)];
-    self.smartPunctButton.titleLabel.adjustsFontSizeToFitWidth = YES;
-    self.smartPunctButton.titleLabel.minimumScaleFactor = 0.78;
+    self.smartPunctButton.hidden = YES;
     self.aiChatButton = [self makePillButton:@"Hỏi AI" action:@selector(didTapAIChat)];
     self.aiChatButton.titleLabel.adjustsFontSizeToFitWidth = YES;
     self.aiChatButton.titleLabel.minimumScaleFactor = 0.78;
@@ -319,12 +318,13 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     if (compact) {
         self.handleView.hidden = YES;
         CGFloat topY = 8.0;
-        self.langVIButton.frame = CGRectMake(12, topY, 38, 26);
-        self.langENButton.frame = CGRectMake(54, topY, 38, 26);
-        self.smartPunctButton.frame = CGRectMake(96, topY, 80, 26);
-        self.aiChatButton.frame = CGRectMake(180, topY, 56, 26);
+        self.langVIButton.frame = CGRectMake(12, topY, 42, 26);
+        self.langENButton.frame = CGRectMake(58, topY, 42, 26);
+        self.smartPunctButton.frame = CGRectZero;
+        self.smartPunctButton.hidden = YES;
         self.closeButton.frame = CGRectMake(w - 40, topY - 2, 30, 30);
         self.settingsButton.frame = CGRectMake(w - 74, topY - 2, 30, 30);
+        self.aiChatButton.frame = CGRectMake(CGRectGetMinX(self.settingsButton.frame) - 62.0, topY, 56, 26);
 
         self.statusLabel.frame = CGRectMake(14, 37, w - 28, 18);
         self.timerLabel.frame = CGRectMake(w - 64, 37, 50, 18);
@@ -381,17 +381,18 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 
     self.handleView.hidden = YES;
 
-    // Top row pushed up near top edge
+    // Top row pushed up near top edge: VI | EN  ... status/timer ...  Hỏi AI | Gear
     CGFloat topY = 12.0;
-    self.langVIButton.frame = CGRectMake(14, topY, 38, 28);
-    self.langENButton.frame = CGRectMake(56, topY, 38, 28);
-    self.smartPunctButton.frame = CGRectMake(98, topY, 82, 28);
-    self.aiChatButton.frame = CGRectMake(184, topY, 56, 28);
-    self.settingsButton.frame = CGRectMake(w - 44, topY - 2, 32, 32);
+    self.langVIButton.frame = CGRectMake(16, topY, 44, 28);
+    self.langENButton.frame = CGRectMake(66, topY, 44, 28);
+    self.smartPunctButton.frame = CGRectZero;
+    self.smartPunctButton.hidden = YES;
+    self.settingsButton.frame = CGRectMake(w - 46, topY - 2, 32, 32);
+    self.aiChatButton.frame = CGRectMake(CGRectGetMinX(self.settingsButton.frame) - 64.0, topY, 58, 28);
 
-    // Status + Timer inside the top gap between "Hỏi AI" and Settings gear
-    CGFloat statusX = CGRectGetMaxX(self.aiChatButton.frame) + 6.0;
-    CGFloat statusW = MAX(40.0, CGRectGetMinX(self.settingsButton.frame) - statusX - 6.0);
+    // Status + Timer inside the center gap between EN and Hỏi AI
+    CGFloat statusX = CGRectGetMaxX(self.langENButton.frame) + 6.0;
+    CGFloat statusW = MAX(40.0, CGRectGetMinX(self.aiChatButton.frame) - statusX - 6.0);
     self.statusLabel.frame = CGRectMake(statusX, topY - 2, statusW, 16);
     self.timerLabel.frame = CGRectMake(statusX, topY + 14, statusW, 15);
 

@@ -191,9 +191,109 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
     return [[s substringFromIndex:cutIdx] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 }
 
++ (NSString *)applyMathSymbols:(NSString *)input language:(MVILanguage)language {
+    if (input.length == 0) return @"";
+    NSString *s = input;
+
+    if (language == MVILanguageEN) {
+        NSArray<NSArray<NSString *> *> *enMath = @[
+            @[@"(\\d+(?:[.,]\\d+)?)\\s+percent\\b", @"$1%"],
+            @[@"(\\d+(?:[.,]\\d+)?)\\s+plus\\s+(?=\\d)", @"$1 + "],
+            @[@"(\\d+(?:[.,]\\d+)?)\\s+minus\\s+(?=\\d)", @"$1 - "],
+            @[@"(\\d+(?:[.,]\\d+)?)\\s+(?:times|multiplied\\s+by)\\s+(?=\\d)", @"$1 × "],
+            @[@"(\\d+(?:[.,]\\d+)?)\\s+divided\\s+by\\s+(?=\\d)", @"$1 ÷ "],
+            @[@"(\\d+(?:[.,]\\d+)?)\\s+equals\\s+(?=\\d)", @"$1 = "],
+        ];
+        for (int pass = 0; pass < 3; pass++) {
+            NSString *before = s;
+            for (NSArray<NSString *> *rule in enMath) {
+                NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:rule[0]
+                                                                                    options:NSRegularExpressionCaseInsensitive
+                                                                                      error:nil];
+                if (re) {
+                    s = [re stringByReplacingMatchesInString:s options:0 range:NSMakeRange(0, s.length) withTemplate:rule[1]];
+                }
+            }
+            if ([s isEqualToString:before]) break;
+        }
+        return s;
+    }
+
+    // 1. Convert Vietnamese spoken digits (0-10) when directly next to a math operator (cộng/trừ/nhân/chia/bằng)
+    NSDictionary<NSString *, NSString *> *viNum = @{
+        @"không": @"0", @"một": @"1", @"hai": @"2", @"ba": @"3",
+        @"bốn": @"4", @"tư": @"4", @"năm": @"5", @"lăm": @"5",
+        @"sáu": @"6", @"bảy": @"7", @"bẩy": @"7", @"tám": @"8",
+        @"chín": @"9", @"mười": @"10"
+    };
+    NSString *numWordPat = @"(không|một|hai|ba|bốn|tư|năm|lăm|sáu|bảy|bẩy|tám|chín|mười)";
+    NSString *opWordPat = @"(?:cộng|trừ|nhân|chia|bằng|\\+|-|×|÷|=)";
+
+    NSRegularExpression *beforeOpRe = [NSRegularExpression regularExpressionWithPattern:
+        [NSString stringWithFormat:@"(?:^|(?<=[\\s,.;:!?()]))%@(?=\\s+%@)", numWordPat, opWordPat]
+                                                                                options:NSRegularExpressionCaseInsensitive
+                                                                                  error:nil];
+    NSRegularExpression *afterOpRe = [NSRegularExpression regularExpressionWithPattern:
+        [NSString stringWithFormat:@"(?<=%@\\s)%@(?=$|[\\s,.;:!?()])", opWordPat, numWordPat]
+                                                                               options:NSRegularExpressionCaseInsensitive
+                                                                                 error:nil];
+    for (int pass = 0; pass < 4; pass++) {
+        NSString *before = s;
+        for (NSRegularExpression *re in @[beforeOpRe, afterOpRe]) {
+            if (!re) continue;
+            NSArray<NSTextCheckingResult *> *matches = [re matchesInString:s options:0 range:NSMakeRange(0, s.length)];
+            if (matches.count == 0) continue;
+            NSMutableString *m = [s mutableCopy];
+            for (NSInteger idx = (NSInteger)matches.count - 1; idx >= 0; idx--) {
+                NSRange r = matches[idx].range;
+                NSString *tok = [[s substringWithRange:r] lowercaseStringWithLocale:[NSLocale localeWithLocaleIdentifier:@"vi_VN"]];
+                NSString *digit = viNum[tok];
+                if (digit) {
+                    [m replaceCharactersInRange:r withString:digit];
+                }
+            }
+            s = m;
+        }
+        if ([s isEqualToString:before]) break;
+    }
+
+    // 2. Replace explicit spoken math signs and operators between numbers
+    NSString *wbL = @"(?:^|(?<=[\\s,.;:!?()\"\\n]))";
+    NSString *wbR = @"(?=$|[\\s,.;:!?()\"\\n])";
+    NSArray<NSArray<NSString *> *> *viMath = @[
+        @[[NSString stringWithFormat:@"%@dấu\\s+cộng%@", wbL, wbR], @" + "],
+        @[[NSString stringWithFormat:@"%@dấu\\s+trừ%@", wbL, wbR], @" - "],
+        @[[NSString stringWithFormat:@"%@dấu\\s+nhân%@", wbL, wbR], @" × "],
+        @[[NSString stringWithFormat:@"%@dấu\\s+chia%@", wbL, wbR], @" ÷ "],
+        @[[NSString stringWithFormat:@"%@dấu\\s+bằng%@", wbL, wbR], @" = "],
+        @[@"(\\d+(?:[.,]\\d+)?)\\s+phần\\s+trăm(?=$|[\\s,.;:!?()])", @"$1%"],
+        @[@"(\\d+(?:[.,]\\d+)?)\\s+cộng\\s+(?=\\d)", @"$1 + "],
+        @[@"(\\d+(?:[.,]\\d+)?)\\s+trừ\\s+(?=\\d)", @"$1 - "],
+        @[@"(\\d+(?:[.,]\\d+)?)\\s+(?:nhân|nhân\\s+với)\\s+(?=\\d)", @"$1 × "],
+        @[@"(\\d+(?:[.,]\\d+)?)\\s+(?:chia|chia\\s+cho)\\s+(?=\\d)", @"$1 ÷ "],
+        @[@"(\\d+(?:[.,]\\d+)?)\\s+bằng\\s+(?=\\d)", @"$1 = "],
+    ];
+
+    for (int pass = 0; pass < 4; pass++) {
+        NSString *before = s;
+        for (NSArray<NSString *> *rule in viMath) {
+            NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:rule[0]
+                                                                                options:NSRegularExpressionCaseInsensitive
+                                                                                  error:nil];
+            if (re) {
+                s = [re stringByReplacingMatchesInString:s options:0 range:NSMakeRange(0, s.length) withTemplate:rule[1]];
+            }
+        }
+        if ([s isEqualToString:before]) break;
+    }
+
+    return s;
+}
+
 + (NSString *)applySpokenPunctuationCommands:(NSString *)input language:(MVILanguage)language {
     if (input.length == 0) return @"";
     NSString *s = [input precomposedStringWithCanonicalMapping];
+    s = [self applyMathSymbols:s language:language];
 
     NSArray<NSArray<NSString *> *> *rules = nil;
     if (language == MVILanguageEN) {

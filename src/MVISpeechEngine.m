@@ -277,6 +277,7 @@
         self.recognitionRequest.contextualStrings = @[
             @"đì", @"ơ đì mé", @"đì mé", @"wtf", @"icon", @"biểu cảm",
             @"dấu phẩy", @"dấu chấm", @"chấm hỏi", @"xóa xóa xóa",
+            @"dấu cộng", @"dấu trừ", @"dấu nhân", @"dấu chia", @"dấu bằng",
             @"VoiceVI", @"LabanKey", @"Messenger", @"Zalo"
         ];
     }
