@@ -725,9 +725,14 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     if (cfg.aiChatMode && cfg.mode != MVIModeText) {
         cfg.mode = MVIModeText;
     }
+    if (!cfg.aiChatMode) {
+        self.clearButton.hidden = YES;
+        self.btnCopy.hidden = YES;
+        self.insertButton.hidden = YES;
+    }
     [self.haptic impactOccurred];
     [self refreshControlsFromConfigAnimated:NO];
-    [MVIComposerBridge showToast:(cfg.aiChatMode ? @"Chế độ Hỏi AI trực tiếp: BẬT" : @"Chế độ Hỏi AI trực tiếp: TẮT")];
+    [MVIComposerBridge showToast:(cfg.aiChatMode ? @"Hỏi AI: BẬT (nói để hỏi Gemini)" : @"Hỏi AI: TẮT (chuyển giọng nói trực tiếp)")];
 }
 
 - (void)didTapAudioMode {

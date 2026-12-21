@@ -181,10 +181,15 @@
             return;
         }
 
-        // Use Gemini / Whisper / Groq API directly whenever an API key is configured and On-Device isn't forced.
-        if (cfg.sttApiKey.length > 0 && ([cfg.sttApiKey hasPrefix:@"AIza"] || cfg.sttEndpointURL.length > 0) && !cfg.preferOnDevice) {
-            self.usingWhisperFallback = YES;
-            [self beginAudioRecorderInternalForWhisper:YES];
+        // In Hỏi AI mode, always route audio directly to Gemini so it answers immediately.
+        // In normal dictation mode (Hỏi AI OFF), use Apple Speech live streaming so words appear in real time as you speak.
+        if (cfg.aiChatMode) {
+            if (cfg.sttApiKey.length > 0) {
+                self.usingWhisperFallback = YES;
+                [self beginAudioRecorderInternalForWhisper:YES];
+            } else {
+                [self emitError:@"Chế độ Hỏi AI cần Gemini API Key. Bấm nút Hỏi AI hoặc vào Cài đặt để dán Key." needsPlistHelp:YES];
+            }
             return;
         }
 
@@ -523,7 +528,10 @@
         if (self.usingWhisperFallback) {
             self.usingWhisperFallback = NO;
             MVIConfig *cfg = [MVIConfig shared];
-            if ([cfg.sttApiKey hasPrefix:@"AIza"] || [cfg.sttEndpointURL containsString:@"generativelanguage.googleapis.com"]) {
+            if (cfg.aiChatMode ||
+                [cfg.sttApiKey hasPrefix:@"AIza"] ||
+                [cfg.sttApiKey hasPrefix:@"AQ."] ||
+                [cfg.sttEndpointURL containsString:@"generativelanguage.googleapis.com"]) {
                 [self uploadAudioToGeminiEndpoint:url];
             } else {
                 [self uploadAudioToWhisperEndpoint:url];
