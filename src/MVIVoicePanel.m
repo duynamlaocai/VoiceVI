@@ -20,6 +20,7 @@
 @property (nonatomic, strong) UIButton *langVIButton;
 @property (nonatomic, strong) UIButton *langENButton;
 @property (nonatomic, strong) UIButton *smartPunctButton;
+@property (nonatomic, strong) UIButton *aiChatButton;
 @property (nonatomic, strong) UIButton *settingsButton;
 @property (nonatomic, strong) UIButton *closeButton;
 
@@ -114,13 +115,19 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     pan.delegate = self;
     [self.sheetView addGestureRecognizer:pan];
 
-    // Top control pills: VI | EN | Dấu | Gear | Close
+    // Top control pills: VI | EN | Dấu | Hỏi AI | Gear | Close
     self.langVIButton = [self makePillButton:@"VI" action:@selector(didTapVI)];
     self.langENButton = [self makePillButton:@"EN" action:@selector(didTapEN)];
     self.smartPunctButton = [self makePillButton:@"Dấu tự động" action:@selector(didTapSmartPunct)];
+    self.smartPunctButton.titleLabel.adjustsFontSizeToFitWidth = YES;
+    self.smartPunctButton.titleLabel.minimumScaleFactor = 0.78;
+    self.aiChatButton = [self makePillButton:@"Hỏi AI" action:@selector(didTapAIChat)];
+    self.aiChatButton.titleLabel.adjustsFontSizeToFitWidth = YES;
+    self.aiChatButton.titleLabel.minimumScaleFactor = 0.78;
     [self.sheetView addSubview:self.langVIButton];
     [self.sheetView addSubview:self.langENButton];
     [self.sheetView addSubview:self.smartPunctButton];
+    [self.sheetView addSubview:self.aiChatButton];
 
     self.settingsButton = [UIButton buttonWithType:UIButtonTypeSystem];
     self.settingsButton.tintColor = [UIColor colorWithWhite:0.82 alpha:1.0];
@@ -312,9 +319,10 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     if (compact) {
         self.handleView.hidden = YES;
         CGFloat topY = 8.0;
-        self.langVIButton.frame = CGRectMake(12, topY, 42, 26);
-        self.langENButton.frame = CGRectMake(58, topY, 42, 26);
-        self.smartPunctButton.frame = CGRectMake(106, topY, 90, 26);
+        self.langVIButton.frame = CGRectMake(12, topY, 38, 26);
+        self.langENButton.frame = CGRectMake(54, topY, 38, 26);
+        self.smartPunctButton.frame = CGRectMake(96, topY, 80, 26);
+        self.aiChatButton.frame = CGRectMake(180, topY, 56, 26);
         self.closeButton.frame = CGRectMake(w - 40, topY - 2, 30, 30);
         self.settingsButton.frame = CGRectMake(w - 74, topY - 2, 30, 30);
 
@@ -375,13 +383,14 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 
     // Top row pushed up near top edge
     CGFloat topY = 12.0;
-    self.langVIButton.frame = CGRectMake(16, topY, 44, 28);
-    self.langENButton.frame = CGRectMake(66, topY, 44, 28);
-    self.smartPunctButton.frame = CGRectMake(116, topY, 94, 28);
-    self.settingsButton.frame = CGRectMake(w - 46, topY - 2, 32, 32);
+    self.langVIButton.frame = CGRectMake(14, topY, 38, 28);
+    self.langENButton.frame = CGRectMake(56, topY, 38, 28);
+    self.smartPunctButton.frame = CGRectMake(98, topY, 82, 28);
+    self.aiChatButton.frame = CGRectMake(184, topY, 56, 28);
+    self.settingsButton.frame = CGRectMake(w - 44, topY - 2, 32, 32);
 
-    // Status + Timer inside the top gap between "Dấu tự động" and Settings gear
-    CGFloat statusX = CGRectGetMaxX(self.smartPunctButton.frame) + 6.0;
+    // Status + Timer inside the top gap between "Hỏi AI" and Settings gear
+    CGFloat statusX = CGRectGetMaxX(self.aiChatButton.frame) + 6.0;
     CGFloat statusW = MAX(40.0, CGRectGetMinX(self.settingsButton.frame) - statusX - 6.0);
     self.statusLabel.frame = CGRectMake(statusX, topY - 2, statusW, 16);
     self.timerLabel.frame = CGRectMake(statusX, topY + 14, statusW, 15);
@@ -628,6 +637,9 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     self.smartPunctButton.backgroundColor = cfg.smartPausePunctuation ? MVIColorHex(0x1E4D36, 1.0) : MVIColorHex(0x27272B, 1.0);
     [self.smartPunctButton setTitleColor:(cfg.smartPausePunctuation ? MVIColorHex(0x6EE7A7, 1.0) : [UIColor colorWithWhite:0.65 alpha:1.0]) forState:UIControlStateNormal];
 
+    self.aiChatButton.backgroundColor = cfg.aiChatMode ? MVIColorHex(0x5B21B6, 1.0) : MVIColorHex(0x27272B, 1.0);
+    [self.aiChatButton setTitleColor:(cfg.aiChatMode ? MVIColorHex(0xE9D5FF, 1.0) : [UIColor colorWithWhite:0.75 alpha:1.0]) forState:UIControlStateNormal];
+
     self.micIcon.showTextBadge = isText;
     self.habitScrollView.hidden = YES;
     self.transcriptContainer.hidden = !isText;
@@ -681,6 +693,41 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     [self.haptic impactOccurred];
     [self refreshControlsFromConfigAnimated:NO];
     [MVIComposerBridge showToast:(cfg.smartPausePunctuation ? @"Tự động dấu khi ngắt nghỉ: BẬT" : @"Tự động dấu khi ngắt nghỉ: TẮT")];
+}
+
+- (void)didTapAIChat {
+    MVIConfig *cfg = [MVIConfig shared];
+    if (!cfg.aiChatMode && cfg.sttApiKey.length == 0) {
+        UIViewController *topVC = [MVIComposerBridge topViewController];
+        if (topVC) {
+            UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Hỏi AI trực tiếp (Google Gemini)"
+                                                                       message:@"Đăng nhập Google tại Google AI Studio để lấy Key miễn phí rồi dán vào đây."
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+            __weak typeof(self) weakSelf = self;
+            [a addAction:[UIAlertAction actionWithTitle:@"Đăng nhập Google lấy Key" style:UIAlertActionStyleDefault handler:^(UIAlertAction *act) {
+                NSURL *u = [NSURL URLWithString:@"https://aistudio.google.com/apikey"];
+                if (u) [UIApplication.sharedApplication openURL:u options:@{} completionHandler:nil];
+            }]];
+            [a addAction:[UIAlertAction actionWithTitle:@"Dán Key ngay" style:UIAlertActionStyleDefault handler:^(UIAlertAction *act) {
+                cfg.aiChatMode = YES;
+                [weakSelf refreshControlsFromConfigAnimated:NO];
+                [weakSelf presentSTTFieldsWithTitle:@"Google Gemini AI"
+                                           endpoint:@"https://generativelanguage.googleapis.com/v1beta/models"
+                                              model:@"gemini-3.5-flash-lite"
+                                            keyHint:@"Dán Gemini API Key (AQ... / AIza...)"];
+            }]];
+            [a addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
+            [topVC presentViewController:a animated:YES completion:nil];
+            return;
+        }
+    }
+    cfg.aiChatMode = !cfg.aiChatMode;
+    if (cfg.aiChatMode && cfg.mode != MVIModeText) {
+        cfg.mode = MVIModeText;
+    }
+    [self.haptic impactOccurred];
+    [self refreshControlsFromConfigAnimated:NO];
+    [MVIComposerBridge showToast:(cfg.aiChatMode ? @"Chế độ Hỏi AI trực tiếp: BẬT" : @"Chế độ Hỏi AI trực tiếp: TẮT")];
 }
 
 - (void)didTapAudioMode {
@@ -960,6 +1007,12 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
                                       model:cfg.sttModel
                                     keyHint:@"Nhập Endpoint, Model và API Key"];
     }]];
+    [picker addAction:[UIAlertAction actionWithTitle:@"Đăng nhập Google lấy Gemini Key"
+                                               style:UIAlertActionStyleDefault
+                                             handler:^(UIAlertAction *a) {
+        NSURL *u = [NSURL URLWithString:@"https://aistudio.google.com/apikey"];
+        if (u) [UIApplication.sharedApplication openURL:u options:@{} completionHandler:nil];
+    }]];
     [picker addAction:[UIAlertAction actionWithTitle:@"Mặc định (Apple Speech · Xóa Key)"
                                                style:UIAlertActionStyleDestructive
                                              handler:^(UIAlertAction *a) {
@@ -1072,8 +1125,19 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 - (void)speechEngine:(id)engine didUpdateTranscript:(NSString *)text isFinal:(BOOL)isFinal {
     [self updateTranscriptText:text];
 
-    if (isFinal && text.length > 0 && [MVIConfig shared].autoInsertOnStop) {
-        [self insertTextAndMaybeClose:text];
+    MVIConfig *cfg = [MVIConfig shared];
+    if (cfg.aiChatMode) {
+        // Keep AI response visible directly in the transcript box; user can read, copy, or insert.
+        self.clearButton.hidden = (text.length == 0);
+        self.btnCopy.hidden = (text.length == 0);
+        self.insertButton.hidden = (text.length == 0);
+        return;
+    }
+
+    if (isFinal && text.length > 0 && cfg.autoInsertOnStop) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [self insertTextAndMaybeClose:text];
+        });
     }
 }
 

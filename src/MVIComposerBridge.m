@@ -270,14 +270,24 @@ static BOOL MVIIsVisibleView(UIView *v) {
             if (!tv.isFirstResponder) {
                 [tv becomeFirstResponder];
             }
+            NSUInteger beforeLen = existing.length;
             // UITextView -insertText: dispatches delegate & notification callbacks once cleanly.
             [tv insertText:toInsert];
+            if ((tv.text ?: @"").length == beforeLen) {
+                tv.text = [existing stringByReplacingCharactersInRange:sel withString:toInsert];
+                tv.selectedRange = NSMakeRange(sel.location + toInsert.length, 0);
+                [[NSNotificationCenter defaultCenter] postNotificationName:UITextViewTextDidChangeNotification object:tv];
+                if ([tv.delegate respondsToSelector:@selector(textViewDidChange:)]) {
+                    [tv.delegate textViewDidChange:tv];
+                }
+            }
             return YES;
         }
 
         if ([target isKindOfClass:[UITextField class]]) {
             UITextField *tf = (UITextField *)target;
             NSString *existing = tf.text ?: @"";
+            NSUInteger beforeLen = existing.length;
             if (existing.length > 0 && ![[NSCharacterSet whitespaceAndNewlineCharacterSet]
                                           characterIsMember:[existing characterAtIndex:existing.length - 1]]) {
                 toInsert = [@" " stringByAppendingString:text];
@@ -286,6 +296,11 @@ static BOOL MVIIsVisibleView(UIView *v) {
                 [tf becomeFirstResponder];
             }
             [tf insertText:toInsert];
+            if ((tf.text ?: @"").length == beforeLen) {
+                tf.text = [existing stringByAppendingString:toInsert];
+                [tf sendActionsForControlEvents:UIControlEventEditingChanged];
+                [[NSNotificationCenter defaultCenter] postNotificationName:UITextFieldTextDidChangeNotification object:tf];
+            }
             return YES;
         }
 

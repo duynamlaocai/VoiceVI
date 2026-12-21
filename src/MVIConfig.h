@@ -22,6 +22,7 @@ typedef NS_ENUM(NSInteger, MVIMode) {
 @property (nonatomic, assign) BOOL preferOnDevice;
 @property (nonatomic, assign) BOOL habitMemoryEnabled;
 @property (nonatomic, assign) BOOL autoHideKeyboard;
+@property (nonatomic, assign) BOOL aiChatMode;
 @property (nonatomic, assign) double commaPauseThreshold;
 @property (nonatomic, assign) double periodPauseThreshold;
 @property (nonatomic, assign) double floatingX;

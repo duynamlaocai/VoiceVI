@@ -30,6 +30,7 @@ static NSString *const kPrefPrefix = @"com.neon.messengervoicevi.";
             [kPrefPrefix stringByAppendingString:@"onDevice"]: @NO,
             [kPrefPrefix stringByAppendingString:@"habitMemory"]: @YES,
             [kPrefPrefix stringByAppendingString:@"autoHideKb"]: @YES,
+            [kPrefPrefix stringByAppendingString:@"aiChatMode"]: @NO,
             [kPrefPrefix stringByAppendingString:@"commaPause"]: @(0.55),
             [kPrefPrefix stringByAppendingString:@"periodPause"]: @(1.15),
             [kPrefPrefix stringByAppendingString:@"hasPos"]: @NO,
@@ -103,6 +104,14 @@ static NSString *const kPrefPrefix = @"com.neon.messengervoicevi.";
 
 - (void)setAutoHideKeyboard:(BOOL)autoHideKeyboard {
     [[self store] setBool:autoHideKeyboard forKey:[kPrefPrefix stringByAppendingString:@"autoHideKb"]];
+}
+
+- (BOOL)aiChatMode {
+    return [[self store] boolForKey:[kPrefPrefix stringByAppendingString:@"aiChatMode"]];
+}
+
+- (void)setAiChatMode:(BOOL)aiChatMode {
+    [[self store] setBool:aiChatMode forKey:[kPrefPrefix stringByAppendingString:@"aiChatMode"]];
 }
 
 - (double)commaPauseThreshold {
@@ -186,7 +195,7 @@ static NSString *const kPrefPrefix = @"com.neon.messengervoicevi.";
     NSUserDefaults *d = [self store];
     NSArray<NSString *> *keys = @[
         @"language", @"mode", @"smartPause", @"autoInsert", @"autoCopy",
-        @"onDevice", @"habitMemory", @"autoHideKb", @"commaPause", @"periodPause", @"hasPos", @"floatX", @"floatY",
+        @"onDevice", @"habitMemory", @"autoHideKb", @"aiChatMode", @"commaPause", @"periodPause", @"hasPos", @"floatX", @"floatY",
         @"sttEndpoint", @"sttModel", @"sttApiKey"
     ];
     for (NSString *k in keys) {

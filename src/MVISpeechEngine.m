@@ -665,7 +665,7 @@ forHTTPHeaderField:@"Content-Type"];
             [self emitError:@"Không nhận được nội dung văn bản từ STT." needsPlistHelp:NO];
             return;
         }
-        NSString *formatted = [MVIPunctuator formatText:text language:lang isFinal:YES];
+        NSString *formatted = isAIChat ? text : [MVIPunctuator formatText:text language:lang isFinal:YES];
         dispatch_async(dispatch_get_main_queue(), ^{
             [self.delegate speechEngine:self didUpdateTranscript:formatted isFinal:YES];
         });
@@ -707,11 +707,19 @@ forHTTPHeaderField:@"Content-Type"];
     }
 
     MVILanguage lang = cfg.language;
-    [self updateState:MVIStateTranscribing status:@"Gemini đang nghe-chép..."];
+    BOOL isAIChat = cfg.aiChatMode;
+    [self updateState:MVIStateTranscribing status:(isAIChat ? @"Gemini đang trả lời..." : @"Gemini đang nghe-chép...")];
 
-    NSString *prompt = (lang == MVILanguageVI)
-        ? @"Nghe đoạn âm thanh và chép lại CHÍNH XÁC từng chữ người nói đã phát âm bằng tiếng Việt (có thể xen từ tiếng Anh). Tuyệt đối không bịa thêm chữ, không suy diễn, không giải thích, không thêm dấu ngoặc kép."
-        : @"Transcribe the exact spoken words in this audio in English. Do not invent words, explain, or add quotes.";
+    NSString *prompt = nil;
+    if (isAIChat) {
+        prompt = (lang == MVILanguageVI)
+            ? @"Nghe câu hỏi hoặc yêu cầu trong đoạn âm thanh này và trả lời trực tiếp, ngắn gọn, tự nhiên bằng tiếng Việt."
+            : @"Listen to the question or request in this audio and answer directly and concisely in English.";
+    } else {
+        prompt = (lang == MVILanguageVI)
+            ? @"Nghe đoạn âm thanh và chép lại CHÍNH XÁC từng chữ người nói đã phát âm bằng tiếng Việt (có thể xen từ tiếng Anh). Tuyệt đối không bịa thêm chữ, không suy diễn, không giải thích, không thêm dấu ngoặc kép."
+            : @"Transcribe the exact spoken words in this audio in English. Do not invent words, explain, or add quotes.";
+    }
 
     NSDictionary *payload = @{
         @"contents": @[
@@ -728,7 +736,7 @@ forHTTPHeaderField:@"Content-Type"];
             }
         ],
         @"generationConfig": @{
-            @"temperature": @0.0
+            @"temperature": (isAIChat ? @0.4 : @0.0)
         }
     };
 
@@ -776,7 +784,7 @@ forHTTPHeaderField:@"Content-Type"];
             [self emitError:@"Gemini không trả về nội dung văn bản." needsPlistHelp:NO];
             return;
         }
-        NSString *formatted = [MVIPunctuator formatText:text language:lang isFinal:YES];
+        NSString *formatted = isAIChat ? text : [MVIPunctuator formatText:text language:lang isFinal:YES];
         dispatch_async(dispatch_get_main_queue(), ^{
             [self.delegate speechEngine:self didUpdateTranscript:formatted isFinal:YES];
         });
