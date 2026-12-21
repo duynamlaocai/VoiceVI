@@ -25,6 +25,15 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
     return NO;
 }
 
+static BOOL MVIContainsPhrase(NSString *text, NSArray<NSString *> *phrases) {
+    NSString *padded = [NSString stringWithFormat:@" %@ ", text];
+    for (NSString *p in phrases) {
+        NSString *needle = [NSString stringWithFormat:@" %@ ", p];
+        if ([padded containsString:needle]) return YES;
+    }
+    return NO;
+}
+
 @implementation MVIPunctuator
 
 + (NSString *)normalizeClause:(NSString *)clause {
@@ -64,54 +73,79 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
         return NO;
     }
 
-    // Strict Vietnamese question detection: avoid false '?' on normal statements
-    // (such as "trời đẹp nhỉ", "biết rồi chứ", "không có đâu", "làm đi nào", "chẳng sao").
-    NSArray<NSString *> *viStarters = @[
-        @"tại sao", @"vì sao", @"làm sao", @"bao nhiêu", @"bao giờ",
-        @"khi nào", @"lúc nào", @"ở đâu", @"có phải", @"cho hỏi",
-        @"hỏi chút", @"hỏi tí", @"ai biết", @"có ai", @"sao lại",
-        @"mấy giờ", @"thứ mấy", @"ngày mấy", @"giá bao nhiêu"
-    ];
+    // Vietnamese question detection: checks interrogative cores ANYWHERE in the clause
+    // (start, middle, or end), while guarding indirect/negation statements.
 
-    NSArray<NSString *> *viStrongEndings = @[
-        @"phải không", @"đúng không", @"được không", @"có không", @"có phải không",
-        @"làm sao", @"thế nào", @"như thế nào", @"ra sao",
-        @"bao nhiêu", @"bao giờ", @"lúc nào", @"khi nào", @"ở đâu",
-        @"tại sao", @"vì sao", @"cái gì", @"chuyện gì", @"điều gì",
-        @"mấy giờ", @"cái nào", @"chỗ nào", @"người nào",
-        @"không vậy", @"không thế", @"không ạ", @"không anh", @"không em", @"không chị", @"không bạn",
-        @"chưa vậy", @"chưa thế", @"chưa ạ", @"chưa anh", @"chưa em", @"chưa chị", @"chưa bạn",
-        @"rồi à", @"rồi hả", @"vậy à", @"thế à", @"vậy hả", @"thế hả",
-        @"đúng à", @"thật à", @"xong à", @"hết à", @"đi à", @"về à",
-        @"sao vậy", @"sao thế", @"gì vậy", @"gì thế", @"đâu vậy", @"đâu thế",
-        @"hả", @"hở"
+    // 1. Indirect / negation statements that are NOT questions
+    NSArray<NSString *> *nonQuestionPhrases = @[
+        @"không biết tại sao", @"chả biết tại sao", @"chẳng biết tại sao",
+        @"không biết làm sao", @"chả biết làm sao", @"chẳng biết làm sao",
+        @"không biết ở đâu", @"không biết khi nào", @"không biết bao giờ",
+        @"không biết cái gì", @"không biết gì", @"không hiểu tại sao", @"không hiểu sao",
+        @"không có gì", @"chẳng có gì", @"chả có gì", @"không cần gì",
+        @"không đi đâu", @"chẳng đi đâu", @"không làm gì", @"chẳng làm gì",
+        @"không ăn gì", @"không nói gì", @"không có ai", @"chẳng có ai",
+        @"không sao", @"chẳng sao", @"chưa sao", @"chả sao",
+        @"làm gì có", @"làm gì mà", @"làm gì đâu"
     ];
+    if (MVIContainsPhrase(c, nonQuestionPhrases)) {
+        return NO;
+    }
 
-    // Negation statements that end with "không" / "chưa" / "đâu" / "gì" / "ai" and are NOT questions
     NSArray<NSString *> *nonQuestionEndings = @[
-        @"không có gì", @"chẳng có gì", @"không sao", @"chẳng sao", @"chưa sao",
         @"không có đâu", @"đâu có đâu", @"chẳng có đâu", @"chưa xong đâu", @"không được đâu",
         @"cũng không", @"vẫn không", @"sẽ không", @"đã không", @"lại không", @"chứ không", @"mà không",
-        @"vẫn chưa", @"cũng chưa", @"vẫn còn chưa", @"chưa đâu", @"không đâu",
-        @"không có ai", @"chẳng có ai", @"không cần gì", @"làm gì đâu"
+        @"vẫn chưa", @"cũng chưa", @"vẫn còn chưa", @"chưa đâu", @"không đâu"
     ];
-
     if (MVIContainsBoundaryWord(c, nonQuestionEndings)) {
         return NO;
     }
 
-    if (MVIStartsWithAny(c, viStarters)) {
-        if ([c hasPrefix:@"hôm nào "] || [c hasPrefix:@"lúc nào "]) {
-            return MVIContainsBoundaryWord(c, @[@"không", @"chưa", @"thế", @"vậy", @"hả", @"à"]);
+    // 2. Interrogative cores that make a clause a question whether at start, middle, or end
+    //    e.g. "sao mà có", "anh ơi tại sao lại thế", "cái này bao nhiêu tiền", "mày đang ở đâu rồi"
+    NSArray<NSString *> *viQuestionCores = @[
+        @"tại sao", @"vì sao", @"làm sao", @"ra sao",
+        @"sao mà", @"sao lại", @"sao không", @"sao chưa", @"sao thế", @"sao vậy",
+        @"sao cứ", @"sao phải", @"sao rồi", @"sao cơ", @"sao nhỉ", @"ơ sao", @"ủa sao",
+        @"bao nhiêu", @"bao giờ", @"khi nào", @"lúc nào", @"ở đâu", @"đi đâu", @"từ đâu", @"đâu rồi",
+        @"cái gì", @"chuyện gì", @"điều gì", @"gì thế", @"gì vậy", @"gì cơ", @"gì đấy", @"gì đó",
+        @"làm gì", @"ăn gì", @"uống gì", @"mua gì", @"nói gì", @"hỏi gì", @"nghĩ gì", @"viết gì", @"xem gì",
+        @"thế nào", @"như thế nào", @"cái nào", @"chỗ nào", @"người nào",
+        @"ngày nào", @"tháng nào", @"năm nào", @"bên nào", @"kiểu nào",
+        @"mấy giờ", @"thứ mấy", @"ngày mấy", @"tháng mấy", @"mấy người", @"mấy cái", @"mấy tuổi", @"giá mấy",
+        @"có phải", @"phải không", @"đúng không", @"được không", @"có không", @"hay không",
+        @"có ai", @"ai biết", @"ai là", @"là ai", @"của ai", @"cho hỏi", @"hỏi chút", @"hỏi tí"
+    ];
+    if (MVIContainsPhrase(c, viQuestionCores)) {
+        // Guard "hôm nào / lúc nào" used as future promise ("hôm nào rảnh anh qua")
+        if (([c hasPrefix:@"hôm nào "] || [c hasPrefix:@"lúc nào "]) &&
+            !MVIContainsPhrase(c, @[@"không", @"chưa", @"thế", @"vậy", @"hả", @"à", @"nhỉ"])) {
+            return NO;
         }
         return YES;
     }
 
+    // 3. Question starters (e.g. "sao anh không nghe máy", "ủa đi đâu thế", "ai gọi đấy")
+    NSArray<NSString *> *viStarters = @[
+        @"sao", @"ủa", @"ai"
+    ];
+    if (MVIStartsWithAny(c, viStarters) && [c containsString:@" "]) {
+        return YES;
+    }
+
+    // 4. Strong question endings
+    NSArray<NSString *> *viStrongEndings = @[
+        @"không vậy", @"không thế", @"không ạ", @"không anh", @"không em", @"không chị", @"không bạn",
+        @"chưa vậy", @"chưa thế", @"chưa ạ", @"chưa anh", @"chưa em", @"chưa chị", @"chưa bạn",
+        @"rồi à", @"rồi hả", @"vậy à", @"thế à", @"vậy hả", @"thế hả",
+        @"đúng à", @"thật à", @"xong à", @"hết à", @"đi à", @"về à",
+        @"đâu vậy", @"đâu thế", @"hả", @"hở"
+    ];
     if (MVIContainsBoundaryWord(c, viStrongEndings)) {
         return YES;
     }
 
-    // Standalone "không" or "chưa" at end of a >= 2-word clause (e.g. "ăn cơm chưa", "đi chơi không")
+    // 5. Standalone "không" or "chưa" at end of a >= 2-word clause (e.g. "ăn cơm chưa", "đi chơi không")
     if ([c containsString:@" "] && (MVIContainsBoundaryWord(c, @[@"không", @"chưa"]))) {
         return YES;
     }

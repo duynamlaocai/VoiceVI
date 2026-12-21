@@ -1,6 +1,6 @@
 Package: com.neon.voicevi
 Name: Voice (Roothide)
-Version: 1.4.2
+Version: 1.4.3
 Architecture: iphoneos-arm64e
 Description: Auto-show voice-to-text mic whenever the keyboard opens (works with LabanKey & all keyboards, RootHide).
 Maintainer: Neon
