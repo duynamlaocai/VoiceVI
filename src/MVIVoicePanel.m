@@ -919,13 +919,21 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
                                                                     message:@"Chọn nhà cung cấp rồi nhập API Key tương ứng:"
                                                              preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf = self;
-    [picker addAction:[UIAlertAction actionWithTitle:@"Google Gemini (gemini-2.5-flash)"
+    [picker addAction:[UIAlertAction actionWithTitle:@"Google Gemini (gemini-3.5-flash-lite)"
                                                style:UIAlertActionStyleDefault
                                              handler:^(UIAlertAction *a) {
         [weakSelf presentSTTFieldsWithTitle:@"Google Gemini STT"
                                    endpoint:@"https://generativelanguage.googleapis.com/v1beta/models"
-                                      model:@"gemini-2.5-flash"
-                                keyHint:@"Dán Gemini API Key (AIza...) từ aistudio.google.com/apikey"];
+                                      model:@"gemini-3.5-flash-lite"
+                                keyHint:@"Dán Gemini API Key (AQ... / AIza...) từ aistudio.google.com/apikey"];
+    }]];
+    [picker addAction:[UIAlertAction actionWithTitle:@"Google Gemini (gemini-3-flash-preview)"
+                                               style:UIAlertActionStyleDefault
+                                             handler:^(UIAlertAction *a) {
+        [weakSelf presentSTTFieldsWithTitle:@"Google Gemini 3 Flash"
+                                   endpoint:@"https://generativelanguage.googleapis.com/v1beta/models"
+                                      model:@"gemini-3-flash-preview"
+                                keyHint:@"Dán Gemini API Key (AQ... / AIza...) từ aistudio.google.com/apikey"];
     }]];
     [picker addAction:[UIAlertAction actionWithTitle:@"Groq Whisper (whisper-large-v3 · Chuẩn)"
                                                style:UIAlertActionStyleDefault

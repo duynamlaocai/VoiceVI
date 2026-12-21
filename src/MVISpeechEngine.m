@@ -691,8 +691,11 @@ forHTTPHeaderField:@"Content-Type"];
     }
 
     NSString *model = [cfg.sttModel stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-    if (model.length == 0 || [model.lowercaseString containsString:@"whisper"]) {
-        model = @"gemini-2.5-flash";
+    if (model.length == 0 ||
+        [model.lowercaseString containsString:@"whisper"] ||
+        [model isEqualToString:@"gemini-2.5-flash"] ||
+        [model isEqualToString:@"gemini-2.5-flash-lite"]) {
+        model = @"gemini-3.5-flash-lite";
     }
 
     NSString *encodedKey = [apiKey stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]] ?: apiKey;
