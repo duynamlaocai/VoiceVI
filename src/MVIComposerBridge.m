@@ -288,6 +288,14 @@ static BOOL MVIIsVisibleView(UIView *v) {
             [tf insertText:toInsert];
             return YES;
         }
+
+        if ([target conformsToProtocol:@protocol(UITextInput)]) {
+            if (!target.isFirstResponder) {
+                [target becomeFirstResponder];
+            }
+            [target insertText:toInsert];
+            return YES;
+        }
     } @catch (NSException *ignored) {
         if (copyFallback) {
             [UIPasteboard generalPasteboard].string = text;

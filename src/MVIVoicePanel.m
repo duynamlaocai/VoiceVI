@@ -960,6 +960,16 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
                                       model:cfg.sttModel
                                     keyHint:@"Nhập Endpoint, Model và API Key"];
     }]];
+    [picker addAction:[UIAlertAction actionWithTitle:@"Mặc định (Apple Speech · Xóa Key)"
+                                               style:UIAlertActionStyleDestructive
+                                             handler:^(UIAlertAction *a) {
+        MVIConfig *cfg = [MVIConfig shared];
+        cfg.sttApiKey = @"";
+        cfg.sttEndpointURL = @"https://api.groq.com/openai/v1/audio/transcriptions";
+        cfg.sttModel = @"whisper-large-v3-turbo";
+        cfg.preferOnDevice = NO;
+        [MVIComposerBridge showToast:@"Đã đưa STT về mặc định (Apple)"];
+    }]];
     [picker addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
 
     if (picker.popoverPresentationController) {

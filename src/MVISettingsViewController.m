@@ -21,11 +21,12 @@ typedef NS_ENUM(NSInteger, MVIToggleRow) {
 };
 
 typedef NS_ENUM(NSInteger, MVIActionRow) {
-    MVIActionRowOfflinePack = 0,
-    MVIActionRowWhisperAPI  = 1,
-    MVIActionRowGuide       = 2,
-    MVIActionRowClearHabits = 3,
-    MVIActionRowCount       = 4,
+    MVIActionRowOfflinePack   = 0,
+    MVIActionRowWhisperAPI    = 1,
+    MVIActionRowGuide         = 2,
+    MVIActionRowResetDefaults = 3,
+    MVIActionRowClearHabits   = 4,
+    MVIActionRowCount         = 5,
 };
 
 @implementation MVISettingsViewController
@@ -149,6 +150,11 @@ typedef NS_ENUM(NSInteger, MVIActionRow) {
         case MVIActionRowGuide:
             cell.textLabel.text = @"Hướng dẫn dấu câu & icon";
             break;
+        case MVIActionRowResetDefaults:
+            cell.textLabel.text = @"Khôi phục cấu hình mặc định";
+            cell.detailTextLabel.text = @"Apple";
+            cell.accessoryType = UITableViewCellAccessoryNone;
+            break;
         case MVIActionRowClearHabits:
             cell.textLabel.text = @"Xóa lịch sử thói quen đã học";
             cell.textLabel.textColor = UIColor.systemRedColor;
@@ -203,6 +209,21 @@ typedef NS_ENUM(NSInteger, MVIActionRow) {
             [self dismissViewControllerAnimated:YES completion:^{
                 if (weakSelf.onRequestGuide) weakSelf.onRequestGuide();
             }];
+            break;
+        }
+        case MVIActionRowResetDefaults: {
+            UIAlertController *confirm = [UIAlertController alertControllerWithTitle:@"Khôi phục mặc định"
+                                                                             message:@"Đưa toàn bộ công tắc, API Key và vị trí nút nổi về mặc định ban đầu?"
+                                                                      preferredStyle:UIAlertControllerStyleAlert];
+            [confirm addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
+            __weak typeof(self) weakSelf = self;
+            [confirm addAction:[UIAlertAction actionWithTitle:@"Mặc định" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
+                [[MVIConfig shared] resetDefaults];
+                [weakSelf.tableView reloadData];
+                if (weakSelf.onConfigChanged) weakSelf.onConfigChanged();
+                [MVIComposerBridge showToast:@"Đã khôi phục cấu hình mặc định"];
+            }]];
+            [self presentViewController:confirm animated:YES completion:nil];
             break;
         }
         case MVIActionRowClearHabits: {

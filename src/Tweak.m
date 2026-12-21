@@ -39,6 +39,7 @@ static void MVIHandleKeyboardShowNotification(NSNotification *note, BOOL strictF
     }
     UIWindow *win = [MVIComposerBridge activeHostWindow];
     if (![MVIComposerBridge isSafeHostWindow:win]) return;
+    [MVIComposerBridge rememberCurrentInputExcluding:[MVIFloatingButton shared]];
     MVIPositionButtonAboveKeyboard(win, kbFrame);
 }
 
