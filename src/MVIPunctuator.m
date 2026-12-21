@@ -597,6 +597,9 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
         NSString *clause = [self lastClauseFromText:result];
         result = [result stringByAppendingString:[self endMarkForClause:clause language:language]];
     }
+    if ([result hasSuffix:@"?"]) {
+        result = [result stringByAppendingString:@" "];
+    }
 
     return result;
 }
@@ -614,6 +617,9 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
     if (isFinal && result.length > 0 && !MVIEndsWithPunctuation(result)) {
         NSString *clause = [self lastClauseFromText:result];
         result = [result stringByAppendingString:[self endMarkForClause:clause language:language]];
+    }
+    if ([result hasSuffix:@"?"]) {
+        result = [result stringByAppendingString:@" "];
     }
     return result;
 }
