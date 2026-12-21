@@ -191,6 +191,247 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
     return [[s substringFromIndex:cutIdx] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 }
 
++ (NSInteger)parseVietnameseInt:(NSString *)phrase {
+    NSString *s = [[phrase precomposedStringWithCanonicalMapping]
+                   stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (s.length == 0) return -1;
+    s = [s lowercaseStringWithLocale:[NSLocale localeWithLocaleIdentifier:@"vi_VN"]];
+
+    // Pure integer digits
+    NSCharacterSet *nonDigits = [[NSCharacterSet decimalDigitCharacterSet] invertedSet];
+    if ([s rangeOfCharacterFromSet:nonDigits].location == NSNotFound) {
+        return [s integerValue];
+    }
+
+    NSDictionary<NSString *, NSNumber *> *wordVal = @{
+        @"không": @0, @"linh": @0, @"lẻ": @0,
+        @"một": @1, @"mốt": @1,
+        @"hai": @2, @"ba": @3,
+        @"bốn": @4, @"tư": @4,
+        @"năm": @5, @"lăm": @5, @"nhăm": @5,
+        @"sáu": @6, @"sau": @6,
+        @"bảy": @7, @"bẩy": @7,
+        @"tám": @8, @"chín": @9,
+        @"mười": @10, @"mươi": @10
+    };
+
+    NSArray<NSString *> *rawTokens = [s componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+    NSMutableArray<NSString *> *tokens = [NSMutableArray array];
+    for (NSString *t in rawTokens) {
+        if (t.length > 0) [tokens addObject:t];
+    }
+    if (tokens.count == 0) return -1;
+
+    NSInteger total = 0;
+    NSInteger current = 0;
+    BOOL sawNumber = NO;
+
+    for (NSUInteger i = 0; i < tokens.count; i++) {
+        NSString *t = tokens[i];
+        if ([t rangeOfCharacterFromSet:nonDigits].location == NSNotFound) {
+            NSInteger v = [t integerValue];
+            current = (current > 0 && v < 10) ? (current * 10 + v) : (current + v);
+            sawNumber = YES;
+            continue;
+        }
+        if ([t isEqualToString:@"trăm"]) {
+            if (current == 0) current = 1;
+            total += current * 100;
+            current = 0;
+            sawNumber = YES;
+            continue;
+        }
+        if ([t isEqualToString:@"mươi"]) {
+            if (current == 0) current = 1;
+            current = current * 10;
+            sawNumber = YES;
+            continue;
+        }
+        if ([t isEqualToString:@"mười"]) {
+            current += 10;
+            sawNumber = YES;
+            continue;
+        }
+        if ([t isEqualToString:@"linh"] || [t isEqualToString:@"lẻ"]) {
+            continue;
+        }
+        NSNumber *num = wordVal[t];
+        if (!num) return -1;
+        NSInteger v = num.integerValue;
+        if (current >= 10 && current % 10 == 0) {
+            current += v;
+        } else if (current > 0 && current < 10) {
+            // Spoken shorthand like "hai lăm" (25), "ba mốt" (31), "hai sáu" (26)
+            current = current * 10 + v;
+        } else {
+            current += v;
+        }
+        sawNumber = YES;
+    }
+
+    return sawNumber ? (total + current) : -1;
+}
+
++ (NSString *)applyVietnameseMoneyAndYearNormalization:(NSString *)input {
+    if (input.length == 0) return @"";
+    NSString *s = input;
+
+    NSString *wbL = @"(?:^|(?<=[\\s,.;:!?()\"\\n]))";
+    NSString *wbR = @"(?=$|[\\s,.;:!?()\"\\n])";
+
+    // Spoken Vietnamese number token sequence (digits or 0-999 words)
+    NSString *viNumTok = @"(?:\\d+|không|một|mốt|hai|ba|bốn|tư|năm|lăm|nhăm|sáu|bảy|bẩy|tám|chín|mười|mươi|trăm|linh|lẻ)";
+    NSString *viNumSeq = [NSString stringWithFormat:@"(?:%@)(?:\\s+%@){0,5}", viNumTok, viNumTok];
+
+    // 1. Years: "hai nghìn không trăm hai mươi sáu" / "hai không hai mươi sau" / "hai không không sáu" / "một chín chín tám"
+    NSString *yearTailTok = @"(?:\\d{1,2}|không|linh|lẻ|một|mốt|hai|ba|bốn|tư|năm|lăm|nhăm|sáu|sau|bảy|bẩy|tám|chín|mười|mươi)";
+    NSString *yearTailSeq = [NSString stringWithFormat:@"(?:%@)(?:\\s+%@){0,3}", yearTailTok, yearTailTok];
+
+    NSArray<NSArray *> *yearRules = @[
+        @[[NSString stringWithFormat:@"%@hai\\s+(?:nghìn|ngàn)\\s+không\\s+trăm\\s+(%@)%@", wbL, yearTailSeq, wbR], @2000],
+        @[[NSString stringWithFormat:@"%@hai\\s+không\\s+không\\s+(%@)%@", wbL, yearTailTok, wbR], @2000],
+        @[[NSString stringWithFormat:@"%@hai\\s+không\\s+(%@)%@", wbL, yearTailSeq, wbR], @2000],
+        @[[NSString stringWithFormat:@"%@một\\s+chín\\s+(%@)%@", wbL, yearTailSeq, wbR], @1900],
+    ];
+    for (NSArray *yr in yearRules) {
+        NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:yr[0]
+                                                                            options:NSRegularExpressionCaseInsensitive
+                                                                              error:nil];
+        if (!re) continue;
+        NSInteger base = [yr[1] integerValue];
+        NSArray<NSTextCheckingResult *> *matches = [re matchesInString:s options:0 range:NSMakeRange(0, s.length)];
+        if (matches.count == 0) continue;
+        NSMutableString *m = [s mutableCopy];
+        for (NSInteger idx = (NSInteger)matches.count - 1; idx >= 0; idx--) {
+            NSTextCheckingResult *match = matches[idx];
+            if (match.numberOfRanges < 2) continue;
+            NSString *tail = [s substringWithRange:[match rangeAtIndex:1]];
+            NSInteger val = [self parseVietnameseInt:tail];
+            if (val >= 0 && val <= 99) {
+                // Avoid turning single-word "hai không năm" unless 2+ digits or explicitly "không <d>"
+                NSString *full = [[s substringWithRange:match.range] lowercaseStringWithLocale:[NSLocale localeWithLocaleIdentifier:@"vi_VN"]];
+                if (val < 10 && ![full containsString:@"không không"] && ![full containsString:@"linh"] && ![full containsString:@"lẻ"]) {
+                    continue;
+                }
+                [m replaceCharactersInRange:match.range withString:[NSString stringWithFormat:@"%ld", (long)(base + val)]];
+            }
+        }
+        s = m;
+    }
+
+    // 2. Triệu -> tr (e.g. "mười năm triệu rưỡi" -> "15tr500", "2 triệu 5" -> "2tr5", "hai mươi triệu" -> "20tr")
+    // 2a. <num> triệu rưỡi -> <N>tr500
+    {
+        NSString *pat = [NSString stringWithFormat:@"%@(%@)\\s+triệu\\s+rưỡi%@", wbL, viNumSeq, wbR];
+        NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:pat options:NSRegularExpressionCaseInsensitive error:nil];
+        if (re) {
+            NSArray<NSTextCheckingResult *> *matches = [re matchesInString:s options:0 range:NSMakeRange(0, s.length)];
+            if (matches.count > 0) {
+                NSMutableString *m = [s mutableCopy];
+                for (NSInteger idx = (NSInteger)matches.count - 1; idx >= 0; idx--) {
+                    NSTextCheckingResult *match = matches[idx];
+                    NSInteger v = [self parseVietnameseInt:[s substringWithRange:[match rangeAtIndex:1]]];
+                    if (v > 0) {
+                        [m replaceCharactersInRange:match.range withString:[NSString stringWithFormat:@"%ldtr500", (long)v]];
+                    }
+                }
+                s = m;
+            }
+        }
+    }
+    // 2b. <num> triệu <subNum> [nghìn|ngàn|nhìn] -> <N>tr<subNum>
+    {
+        NSString *pat = [NSString stringWithFormat:@"%@(%@)\\s+triệu\\s+(%@)(?:\\s+(?:nghìn|ngàn|nhìn))?%@", wbL, viNumSeq, viNumSeq, wbR];
+        NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:pat options:NSRegularExpressionCaseInsensitive error:nil];
+        if (re) {
+            NSArray<NSTextCheckingResult *> *matches = [re matchesInString:s options:0 range:NSMakeRange(0, s.length)];
+            if (matches.count > 0) {
+                NSMutableString *m = [s mutableCopy];
+                for (NSInteger idx = (NSInteger)matches.count - 1; idx >= 0; idx--) {
+                    NSTextCheckingResult *match = matches[idx];
+                    NSInteger v = [self parseVietnameseInt:[s substringWithRange:[match rangeAtIndex:1]]];
+                    NSInteger sub = [self parseVietnameseInt:[s substringWithRange:[match rangeAtIndex:2]]];
+                    if (v > 0 && sub > 0 && sub < 1000) {
+                        [m replaceCharactersInRange:match.range withString:[NSString stringWithFormat:@"%ldtr%ld", (long)v, (long)sub]];
+                    }
+                }
+                s = m;
+            }
+        }
+    }
+    // 2c. <num> triệu -> <N>tr
+    {
+        NSString *pat = [NSString stringWithFormat:@"%@(%@)\\s+triệu%@", wbL, viNumSeq, wbR];
+        NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:pat options:NSRegularExpressionCaseInsensitive error:nil];
+        if (re) {
+            NSArray<NSTextCheckingResult *> *matches = [re matchesInString:s options:0 range:NSMakeRange(0, s.length)];
+            if (matches.count > 0) {
+                NSMutableString *m = [s mutableCopy];
+                for (NSInteger idx = (NSInteger)matches.count - 1; idx >= 0; idx--) {
+                    NSTextCheckingResult *match = matches[idx];
+                    NSInteger v = [self parseVietnameseInt:[s substringWithRange:[match rangeAtIndex:1]]];
+                    if (v > 0) {
+                        [m replaceCharactersInRange:match.range withString:[NSString stringWithFormat:@"%ldtr", (long)v]];
+                    }
+                }
+                s = m;
+            }
+        }
+    }
+
+    // 3. Formatted thousands: "1.000" -> "1k", "50.000" -> "50k", "500.000" -> "500k"
+    {
+        NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:@"(?<![.,\\d])(\\d{1,3})\\.000(?![.,\\d])"
+                                                                            options:0
+                                                                              error:nil];
+        if (re) {
+            s = [re stringByReplacingMatchesInString:s options:0 range:NSMakeRange(0, s.length) withTemplate:@"$1k"];
+        }
+    }
+
+    // 4. <num> nghìn/ngàn/nhìn rưỡi -> <N>k5
+    {
+        NSString *pat = [NSString stringWithFormat:@"%@(%@)\\s+(?:nghìn|ngàn|nhìn)\\s+rưỡi%@", wbL, viNumSeq, wbR];
+        NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:pat options:NSRegularExpressionCaseInsensitive error:nil];
+        if (re) {
+            NSArray<NSTextCheckingResult *> *matches = [re matchesInString:s options:0 range:NSMakeRange(0, s.length)];
+            if (matches.count > 0) {
+                NSMutableString *m = [s mutableCopy];
+                for (NSInteger idx = (NSInteger)matches.count - 1; idx >= 0; idx--) {
+                    NSTextCheckingResult *match = matches[idx];
+                    NSInteger v = [self parseVietnameseInt:[s substringWithRange:[match rangeAtIndex:1]]];
+                    if (v > 0) {
+                        [m replaceCharactersInRange:match.range withString:[NSString stringWithFormat:@"%ldk5", (long)v]];
+                    }
+                }
+                s = m;
+            }
+        }
+    }
+
+    // 5. <num> nghìn/ngàn/nhìn/ca/k -> <N>k (e.g. "1 nhìn" -> "1k", "90 ca" -> "90k", "chín mươi ca" -> "90k")
+    {
+        NSString *pat = [NSString stringWithFormat:@"%@(%@)\\s+(?:nghìn|ngàn|nhìn|ca|k)%@", wbL, viNumSeq, wbR];
+        NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:pat options:NSRegularExpressionCaseInsensitive error:nil];
+        if (re) {
+            NSArray<NSTextCheckingResult *> *matches = [re matchesInString:s options:0 range:NSMakeRange(0, s.length)];
+            if (matches.count > 0) {
+                NSMutableString *m = [s mutableCopy];
+                for (NSInteger idx = (NSInteger)matches.count - 1; idx >= 0; idx--) {
+                    NSTextCheckingResult *match = matches[idx];
+                    NSInteger v = [self parseVietnameseInt:[s substringWithRange:[match rangeAtIndex:1]]];
+                    if (v > 0) {
+                        [m replaceCharactersInRange:match.range withString:[NSString stringWithFormat:@"%ldk", (long)v]];
+                    }
+                }
+                s = m;
+            }
+        }
+    }
+
+    return s;
+}
+
 + (NSString *)applyMathSymbols:(NSString *)input language:(MVILanguage)language {
     if (input.length == 0) return @"";
     NSString *s = input;
@@ -293,6 +534,9 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
 + (NSString *)applySpokenPunctuationCommands:(NSString *)input language:(MVILanguage)language {
     if (input.length == 0) return @"";
     NSString *s = [input precomposedStringWithCanonicalMapping];
+    if (language == MVILanguageVI) {
+        s = [self applyVietnameseMoneyAndYearNormalization:s];
+    }
     s = [self applyMathSymbols:s language:language];
 
     NSArray<NSArray<NSString *> *> *rules = nil;

@@ -274,12 +274,20 @@
         self.recognitionRequest.addsPunctuation = !cfg.smartPausePunctuation;
     }
     if (cfg.language == MVILanguageVI) {
-        self.recognitionRequest.contextualStrings = @[
+        NSMutableArray<NSString *> *hints = [NSMutableArray arrayWithArray:@[
             @"đì", @"ơ đì mé", @"đì mé", @"wtf", @"icon", @"biểu cảm",
             @"dấu phẩy", @"dấu chấm", @"chấm hỏi", @"xóa xóa xóa",
             @"dấu cộng", @"dấu trừ", @"dấu nhân", @"dấu chia", @"dấu bằng",
+            @"triệu", @"triệu rưỡi", @"nghìn", @"ngàn",
             @"VoiceVI", @"LabanKey", @"Messenger", @"Zalo"
-        ];
+        ]];
+        if (cfg.habitMemoryEnabled) {
+            NSArray<NSString *> *learned = [[MVIHabitMemory shared] topSuggestedPhrases:30];
+            if (learned.count > 0) {
+                [hints addObjectsFromArray:learned];
+            }
+        }
+        self.recognitionRequest.contextualStrings = hints;
     }
 
     MVILanguage activeLang = cfg.language;
