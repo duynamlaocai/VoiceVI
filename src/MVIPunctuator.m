@@ -707,21 +707,100 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
     NSString *c = [self normalizeClause:clause];
     if (c.length == 0) return NO;
     if (language == MVILanguageEN) {
-        return MVIContainsBoundaryWord(c, @[@"awesome", @"amazing", @"wow", @"omg", @"fantastic", @"bravo"]);
+        NSArray<NSString *> *enExclaim = @[
+            @"awesome", @"amazing", @"wow", @"omg", @"fantastic", @"bravo",
+            @"congratulations", @"congrats", @"incredible", @"unbelievable",
+            @"oh my god", @"what a", @"so good", @"so nice", @"watch out", @"hurry up"
+        ];
+        for (NSString *ex in enExclaim) {
+            if ([c containsString:ex]) return YES;
+        }
+        return NO;
     }
-    NSArray<NSString *> *viExclaim = @[
-        @"trời ơi", @"ối giời ơi", @"tuyệt vời", @"ngon quá", @"đỉnh quá",
-        @"sướng quá", @"chết mất", @"quá đã", @"hay quá", @"đẹp quá", @"vui quá"
+
+    // 1. Câu cảm thán (bộc lộ cảm xúc mạnh): từ cảm thán mở đầu
+    NSArray<NSString *> *viExclaimStarters = @[
+        @"ôi", @"ối", @"ái", @"chao ôi", @"trời ơi", @"ối giời ơi", @"trời đất ơi",
+        @"hỡi ơi", @"than ôi", @"ui da", @"ui trời", @"chúc mừng", @"hoan hô",
+        @"trời ạ", @"chết rồi", @"ối dồi ôi", @"trời ơi đất hỡi"
     ];
-    for (NSString *ex in viExclaim) {
+    if (MVIStartsWithAny(c, viExclaimStarters)) {
+        return YES;
+    }
+
+    // 2. Cụm từ cảm thán trong câu
+    NSArray<NSString *> *viExclaimPhrases = @[
+        @"trời ơi", @"ối giời ơi", @"ối dồi ôi", @"chao ôi", @"tuyệt vời",
+        @"xuất sắc", @"đỉnh quá", @"đỉnh thật", @"đỉnh cao", @"quá đã", @"quá đỉnh",
+        @"quá tuyệt", @"quá trời", @"quá chừng", @"quá đi", @"quá luôn",
+        @"chết mất", @"vãi chưởng", @"vãi nồi", @"khủng khiếp", @"thật tuyệt",
+        @"ngon quá", @"hay quá", @"đẹp quá", @"vui quá", @"sướng quá",
+        @"buồn quá", @"mệt quá", @"đau quá", @"nóng quá", @"lạnh quá",
+        @"cay quá", @"tức quá", @"chán quá", @"nhớ quá", @"thương quá",
+        @"yêu quá", @"ghét quá", @"sợ quá", @"xinh quá", @"dễ thương quá",
+        @"nhanh quá", @"chậm quá", @"rẻ quá", @"đắt quá", @"muộn quá",
+        @"sớm quá", @"khó quá", @"dễ quá", @"đông quá", @"vắng quá",
+        @"to quá", @"nhỏ quá", @"nhiều quá", @"ít quá", @"xa quá", @"gần quá",
+        @"lắm luôn", @"ghê luôn", @"ghê thật", @"thích quá", @"đã quá"
+    ];
+    for (NSString *ex in viExclaimPhrases) {
         if ([c containsString:ex]) return YES;
     }
+
+    // 3. Kết thúc bằng "quá" / "quá trời" / "thật đấy" / "biết bao" / "biết chừng nào" (tránh câu phủ định)
+    if (![c containsString:@"không "] && ![c containsString:@"chẳng "] && ![c containsString:@"chưa "]) {
+        if (MVIContainsBoundaryWord(c, @[@"quá", @"thật đấy", @"biết bao", @"biết chừng nào", @"xiết bao"])) {
+            return YES;
+        }
+    }
+
+    return NO;
+}
+
++ (BOOL)isStrongImperativeClause:(NSString *)clause language:(MVILanguage)language {
+    NSString *c = [self normalizeClause:clause];
+    if (c.length == 0) return NO;
+    if (language == MVILanguageEN) {
+        NSArray<NSString *> *enImp = @[@"stop", @"hurry", @"watch out", @"be careful", @"don't", @"never", @"do it now"];
+        return MVIStartsWithAny(c, enImp);
+    }
+
+    // Câu cầu khiến:
+    // - Đề nghị nhẹ nhàng ("nhờ", "vui lòng", "làm ơn", "... nhé", "... nha", "... hộ mình") -> dấu '.'
+    if (MVIStartsWithAny(c, @[@"vui lòng", @"làm ơn", @"xin mời", @"nhờ", @"giúp"]) ||
+        MVIContainsBoundaryWord(c, @[@"nhé", @"nha", @"nhá", @"hộ mình", @"giúp mình", @"hộ anh", @"hộ em", @"giúp anh", @"giúp em"])) {
+        return NO;
+    }
+
+    // - Mệnh lệnh / thúc giục / cảnh báo mạnh -> dấu '!'
+    NSArray<NSString *> *viStrongStarters = @[
+        @"hãy", @"đừng", @"chớ", @"cấm", @"mau", @"nhanh lên", @"dừng lại",
+        @"cẩn thận", @"coi chừng", @"cố lên", @"tiến lên", @"nghe đây",
+        @"nhìn kìa", @"xem kìa", @"đợi đã", @"chờ đã", @"bỏ ra", @"tránh ra",
+        @"im đi", @"thôi đi", @"tắt ngay", @"mở ngay", @"dậy đi", @"ngủ đi"
+    ];
+    if (MVIStartsWithAny(c, viStrongStarters)) {
+        return YES;
+    }
+
+    NSArray<NSString *> *viStrongEndings = @[
+        @"ngay đi", @"ngay lập tức", @"lên nào", @"đi thôi", @"về thôi",
+        @"nhanh lên", @"cố lên", @"cẩn thận đấy", @"đừng quên nhé"
+    ];
+    if (MVIContainsBoundaryWord(c, viStrongEndings)) {
+        return YES;
+    }
+
     return NO;
 }
 
 + (NSString *)endMarkForClause:(NSString *)clause language:(MVILanguage)language {
+    // 1. Nghi vấn (Hỏi) & Cầu khiến dạng hỏi ("... được không?") -> ?
     if ([self isQuestionClause:clause language:language]) return @"?";
+    // 2. Cảm thán (Bộc lộ cảm xúc) & Cầu khiến mạnh (Mệnh lệnh, cảnh báo) -> !
     if ([self isExclamationClause:clause language:language]) return @"!";
+    if ([self isStrongImperativeClause:clause language:language]) return @"!";
+    // 3. Trần thuật (Kể, thông báo) & Cầu khiến nhẹ nhàng (Đề nghị lịch sự) -> .
     return @".";
 }
 
