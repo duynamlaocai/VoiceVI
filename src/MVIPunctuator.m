@@ -322,10 +322,26 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
         s = m;
     }
 
-    // 2. Triệu -> tr (e.g. "mười năm triệu rưỡi" -> "15tr500", "2 triệu 5" -> "2tr5", "hai mươi triệu" -> "20tr")
-    // 2a. <num> triệu rưỡi -> <N>tr500
+    // 2. Formatted millions first: "10.000.000" -> "10tr", "1.000.000" -> "1tr", "15.500.000" -> "15tr500"
     {
-        NSString *pat = [NSString stringWithFormat:@"%@(%@)\\s+triệu\\s+rưỡi%@", wbL, viNumSeq, wbR];
+        NSArray<NSArray<NSString *> *> *fmtMillions = @[
+            @[@"(?<![.,\\d])(\\d{1,4})[.,]000[.,]000(?:\\s*(?:đồng|đ|₫|vnđ|vnd))?(?![.,\\d])", @"$1tr"],
+            @[@"(?<![.,\\d])(\\d{1,4})[.,]([1-9]\\d{2})[.,]000(?:\\s*(?:đồng|đ|₫|vnđ|vnd))?(?![.,\\d])", @"$1tr$2"],
+            @[@"(?<![.,\\d])(\\d{1,4})[.,]([1-9])\\s*triệu(?:\\s*(?:đồng|đ|₫|vnđ|vnd))?(?=$|[\\s,.;:!?()\"\\n])", @"$1tr$2"],
+        ];
+        for (NSArray<NSString *> *r in fmtMillions) {
+            NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:r[0]
+                                                                                options:NSRegularExpressionCaseInsensitive
+                                                                                  error:nil];
+            if (re) {
+                s = [re stringByReplacingMatchesInString:s options:0 range:NSMakeRange(0, s.length) withTemplate:r[1]];
+            }
+        }
+    }
+
+    // 2a. <num> triệu rưỡi [đồng] -> <N>tr500
+    {
+        NSString *pat = [NSString stringWithFormat:@"%@(%@)\\s+triệu\\s+rưỡi(?:\\s*(?:đồng|đ|₫|vnđ|vnd))?%@", wbL, viNumSeq, wbR];
         NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:pat options:NSRegularExpressionCaseInsensitive error:nil];
         if (re) {
             NSArray<NSTextCheckingResult *> *matches = [re matchesInString:s options:0 range:NSMakeRange(0, s.length)];
@@ -342,9 +358,9 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
             }
         }
     }
-    // 2b. <num> triệu <subNum> [nghìn|ngàn|nhìn] -> <N>tr<subNum>
+    // 2b. <num> triệu <subNum> [nghìn|ngàn|nhìn] [đồng] -> <N>tr<subNum>
     {
-        NSString *pat = [NSString stringWithFormat:@"%@(%@)\\s+triệu\\s+(%@)(?:\\s+(?:nghìn|ngàn|nhìn))?%@", wbL, viNumSeq, viNumSeq, wbR];
+        NSString *pat = [NSString stringWithFormat:@"%@(%@)\\s+triệu\\s+(%@)(?:\\s+(?:nghìn|ngàn|nhìn))?(?:\\s*(?:đồng|đ|₫|vnđ|vnd))?%@", wbL, viNumSeq, viNumSeq, wbR];
         NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:pat options:NSRegularExpressionCaseInsensitive error:nil];
         if (re) {
             NSArray<NSTextCheckingResult *> *matches = [re matchesInString:s options:0 range:NSMakeRange(0, s.length)];
@@ -362,9 +378,9 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
             }
         }
     }
-    // 2c. <num> triệu -> <N>tr
+    // 2c. <num> triệu [đồng] -> <N>tr
     {
-        NSString *pat = [NSString stringWithFormat:@"%@(%@)\\s+triệu%@", wbL, viNumSeq, wbR];
+        NSString *pat = [NSString stringWithFormat:@"%@(%@)\\s+triệu(?:\\s*(?:đồng|đ|₫|vnđ|vnd))?%@", wbL, viNumSeq, wbR];
         NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:pat options:NSRegularExpressionCaseInsensitive error:nil];
         if (re) {
             NSArray<NSTextCheckingResult *> *matches = [re matchesInString:s options:0 range:NSMakeRange(0, s.length)];
@@ -382,19 +398,25 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
         }
     }
 
-    // 3. Formatted thousands: "1.000" -> "1k", "50.000" -> "50k", "500.000" -> "500k"
+    // 3. Formatted thousands: "1.000" / "1,000" -> "1k", "50.000đ" -> "50k", "1.500" -> "1k5"
     {
-        NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:@"(?<![.,\\d])(\\d{1,3})\\.000(?![.,\\d])"
-                                                                            options:0
-                                                                              error:nil];
-        if (re) {
-            s = [re stringByReplacingMatchesInString:s options:0 range:NSMakeRange(0, s.length) withTemplate:@"$1k"];
+        NSArray<NSArray<NSString *> *> *fmtThousands = @[
+            @[@"(?<![.,\\d])(\\d{1,3})[.,]000(?:\\s*(?:đồng|đ|₫|vnđ|vnd))?(?![.,\\d])", @"$1k"],
+            @[@"(?<![.,\\d])(\\d{1,3})[.,]([1-9])00(?:\\s*(?:đồng|đ|₫|vnđ|vnd))?(?![.,\\d])", @"$1k$2"],
+        ];
+        for (NSArray<NSString *> *r in fmtThousands) {
+            NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:r[0]
+                                                                                options:NSRegularExpressionCaseInsensitive
+                                                                                  error:nil];
+            if (re) {
+                s = [re stringByReplacingMatchesInString:s options:0 range:NSMakeRange(0, s.length) withTemplate:r[1]];
+            }
         }
     }
 
     // 4. <num> nghìn/ngàn/nhìn rưỡi -> <N>k5
     {
-        NSString *pat = [NSString stringWithFormat:@"%@(%@)\\s+(?:nghìn|ngàn|nhìn)\\s+rưỡi%@", wbL, viNumSeq, wbR];
+        NSString *pat = [NSString stringWithFormat:@"%@(%@)\\s+(?:nghìn|ngàn|nhìn)\\s+rưỡi(?:\\s*(?:đồng|đ|₫|vnđ|vnd))?%@", wbL, viNumSeq, wbR];
         NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:pat options:NSRegularExpressionCaseInsensitive error:nil];
         if (re) {
             NSArray<NSTextCheckingResult *> *matches = [re matchesInString:s options:0 range:NSMakeRange(0, s.length)];
@@ -414,7 +436,7 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
 
     // 5. <num> nghìn/ngàn/nhìn/ca/k -> <N>k (e.g. "1 nhìn" -> "1k", "90 ca" -> "90k", "chín mươi ca" -> "90k")
     {
-        NSString *pat = [NSString stringWithFormat:@"%@(%@)\\s+(?:nghìn|ngàn|nhìn|ca|k)%@", wbL, viNumSeq, wbR];
+        NSString *pat = [NSString stringWithFormat:@"%@(%@)\\s+(?:nghìn|ngàn|nhìn|ca|k)(?:\\s*(?:đồng|đ|₫|vnđ|vnd))?%@", wbL, viNumSeq, wbR];
         NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:pat options:NSRegularExpressionCaseInsensitive error:nil];
         if (re) {
             NSArray<NSTextCheckingResult *> *matches = [re matchesInString:s options:0 range:NSMakeRange(0, s.length)];
