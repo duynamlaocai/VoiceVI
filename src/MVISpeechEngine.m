@@ -665,7 +665,7 @@ forHTTPHeaderField:@"Content-Type"];
             [self emitError:@"Không nhận được nội dung văn bản từ STT." needsPlistHelp:NO];
             return;
         }
-        NSString *formatted = isAIChat ? text : [MVIPunctuator formatText:text language:lang isFinal:YES];
+        NSString *formatted = [MVIPunctuator formatText:text language:lang isFinal:YES];
         dispatch_async(dispatch_get_main_queue(), ^{
             [self.delegate speechEngine:self didUpdateTranscript:formatted isFinal:YES];
         });
