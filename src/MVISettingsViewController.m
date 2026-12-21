@@ -21,13 +21,124 @@ typedef NS_ENUM(NSInteger, MVIToggleRow) {
 };
 
 typedef NS_ENUM(NSInteger, MVIActionRow) {
-    MVIActionRowOfflinePack   = 0,
-    MVIActionRowWhisperAPI    = 1,
-    MVIActionRowGuide         = 2,
-    MVIActionRowResetDefaults = 3,
-    MVIActionRowClearHabits   = 4,
-    MVIActionRowCount         = 5,
+    MVIActionRowCustomRules   = 0,
+    MVIActionRowOfflinePack   = 1,
+    MVIActionRowDeleteOffline = 2,
+    MVIActionRowWhisperAPI    = 3,
+    MVIActionRowGuide         = 4,
+    MVIActionRowResetDefaults = 5,
+    MVIActionRowClearHabits   = 6,
+    MVIActionRowCount         = 7,
 };
+
+@interface MVICustomRulesViewController : UITableViewController
+@end
+
+@implementation MVICustomRulesViewController
+
+- (instancetype)init {
+    if (@available(iOS 13.0, *)) {
+        self = [super initWithStyle:UITableViewStyleInsetGrouped];
+    } else {
+        self = [super initWithStyle:UITableViewStyleGrouped];
+    }
+    return self;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"Từ điển & Gọi tắt";
+    if (@available(iOS 13.0, *)) {
+        self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    }
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd
+                                                                                           target:self
+                                                                                           action:@selector(didTapAdd)];
+}
+
+- (void)didTapAdd {
+    [self presentEditorForIndex:-1];
+}
+
+- (void)presentEditorForIndex:(NSInteger)index {
+    NSMutableArray<NSDictionary<NSString *, NSString *> *> *rules = [[MVIConfig shared].customReplacements mutableCopy];
+    BOOL isEdit = (index >= 0 && index < (NSInteger)rules.count);
+    NSDictionary *existing = isEdit ? rules[index] : nil;
+
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:(isEdit ? @"Chỉnh sửa câu từ" : @"Thêm từ nhận diện / gọi tắt")
+                                                                   message:@"• Ô 1: câu/từ bạn nói\n• Ô 2: chữ thay thế (để trống để tự xóa bỏ câu đó)"
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+        tf.placeholder = @"Khi nói (vd: không được, anh ơi)";
+        tf.text = existing[@"from"] ?: @"";
+    }];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+        tf.placeholder = @"Đổi thành (vd: k đc, để trống = xóa)";
+        tf.text = existing[@"to"] ?: @"";
+    }];
+
+    [alert addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"Lưu" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        NSString *from = [alert.textFields[0].text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
+        NSString *to = alert.textFields[1].text ?: @"";
+        if (from.length == 0) return;
+        NSDictionary *entry = @{ @"from": from, @"to": to };
+        if (isEdit) {
+            rules[index] = entry;
+        } else {
+            [rules addObject:entry];
+        }
+        [MVIConfig shared].customReplacements = rules;
+        [weakSelf.tableView reloadData];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return (NSInteger)[MVIConfig shared].customReplacements.count;
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    return @"Chạm vào dòng để sửa, vuốt sang trái để xóa. Bấm + ở góc trên để thêm quy tắc gọi tắt hoặc chỉnh sửa câu nói.";
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"RuleCell"];
+    if (!cell) {
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"RuleCell"];
+    }
+    NSArray *rules = [MVIConfig shared].customReplacements;
+    NSDictionary *item = rules[indexPath.row];
+    NSString *from = item[@"from"] ?: @"";
+    NSString *to = item[@"to"] ?: @"";
+    cell.textLabel.text = from;
+    cell.detailTextLabel.text = to.length > 0 ? [NSString stringWithFormat:@"→ %@", to] : @"→ (xóa bỏ)";
+    cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    [self presentEditorForIndex:indexPath.row];
+}
+
+- (BOOL)tableView:(UITableView *)tableView canEditRowAtIndexPath:(NSIndexPath *)indexPath {
+    return YES;
+}
+
+- (void)tableView:(UITableView *)tableView commitEditingStyle:(UITableViewCellEditingStyle)editingStyle forRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (editingStyle == UITableViewCellEditingStyleDelete) {
+        NSMutableArray *rules = [[MVIConfig shared].customReplacements mutableCopy];
+        if (indexPath.row < (NSInteger)rules.count) {
+            [rules removeObjectAtIndex:indexPath.row];
+            [MVIConfig shared].customReplacements = rules;
+            [tableView deleteRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationAutomatic];
+        }
+    }
+}
+
+@end
 
 @implementation MVISettingsViewController
 
@@ -50,6 +161,11 @@ typedef NS_ENUM(NSInteger, MVIActionRow) {
                                                                               style:UIBarButtonItemStyleDone
                                                                              target:self
                                                                              action:@selector(didTapDone)];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self.tableView reloadData];
 }
 
 - (void)didTapDone {
@@ -135,9 +251,19 @@ typedef NS_ENUM(NSInteger, MVIActionRow) {
 
     MVIOfflinePackManager *pack = [MVIOfflinePackManager shared];
     switch ((MVIActionRow)indexPath.row) {
+        case MVIActionRowCustomRules:
+            cell.textLabel.text = @"Từ điển cá nhân (thêm/bớt/gọi tắt)";
+            cell.detailTextLabel.text = [NSString stringWithFormat:@"%lu mục", (unsigned long)cfg.customReplacements.count];
+            break;
         case MVIActionRowOfflinePack:
             cell.textLabel.text = pack.isPackInstalled ? @"Cập nhật gói Offline (VI/EN)" : @"Tải gói Offline (VI/EN)";
             cell.detailTextLabel.text = pack.isPackInstalled ? @"Đã tải" : @"Chưa tải";
+            break;
+        case MVIActionRowDeleteOffline:
+            cell.textLabel.text = @"Xóa gói Offline đã tải";
+            cell.detailTextLabel.text = pack.isPackInstalled ? [NSString stringWithFormat:@"%lu mục", (unsigned long)pack.entryCount] : @"Trống";
+            cell.textLabel.textColor = pack.isPackInstalled ? UIColor.systemOrangeColor : [UIColor colorWithWhite:0.45 alpha:1.0];
+            cell.accessoryType = UITableViewCellAccessoryNone;
             break;
         case MVIActionRowWhisperAPI:
             cell.textLabel.text = @"Cấu hình Gemini / Groq / Whisper API";
@@ -188,6 +314,11 @@ typedef NS_ENUM(NSInteger, MVIActionRow) {
     if (indexPath.section != MVISettingsSectionActions) return;
 
     switch ((MVIActionRow)indexPath.row) {
+        case MVIActionRowCustomRules: {
+            MVICustomRulesViewController *rulesVC = [[MVICustomRulesViewController alloc] init];
+            [self.navigationController pushViewController:rulesVC animated:YES];
+            break;
+        }
         case MVIActionRowOfflinePack: {
             [MVIComposerBridge showToast:@"Đang tải gói Offline..."];
             __weak typeof(self) weakSelf = self;
@@ -195,6 +326,25 @@ typedef NS_ENUM(NSInteger, MVIActionRow) {
                 [MVIComposerBridge showToast:message];
                 [weakSelf.tableView reloadData];
             }];
+            break;
+        }
+        case MVIActionRowDeleteOffline: {
+            MVIOfflinePackManager *pack = [MVIOfflinePackManager shared];
+            if (!pack.isPackInstalled) {
+                [MVIComposerBridge showToast:@"Chưa có gói Offline nào để xóa"];
+                break;
+            }
+            UIAlertController *confirm = [UIAlertController alertControllerWithTitle:@"Xóa gói Offline"
+                                                                             message:@"Xóa toàn bộ dữ liệu gói từ điển Offline đã tải về máy?"
+                                                                      preferredStyle:UIAlertControllerStyleAlert];
+            [confirm addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
+            __weak typeof(self) weakSelf = self;
+            [confirm addAction:[UIAlertAction actionWithTitle:@"Xóa" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
+                [pack removeOfflinePack];
+                [weakSelf.tableView reloadData];
+                [MVIComposerBridge showToast:@"Đã xóa gói Offline"];
+            }]];
+            [self presentViewController:confirm animated:YES completion:nil];
             break;
         }
         case MVIActionRowWhisperAPI: {

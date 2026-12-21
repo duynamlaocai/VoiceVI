@@ -64,56 +64,59 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
         return NO;
     }
 
-    // Vietnamese question heuristics
-    NSArray<NSString *> *viEndings = @[
-        @"phải không", @"đúng không", @"được không", @"có không",
-        @"có phải không", @"làm sao", @"thế nào", @"như thế nào", @"ra sao",
-        @"bao nhiêu", @"bao giờ", @"lúc nào", @"khi nào", @"ở đâu",
-        @"tại sao", @"vì sao", @"cái gì", @"chuyện gì", @"điều gì",
-        @"không", @"chưa", @"chăng", @"hả", @"hở", @"nhỉ", @"chứ",
-        @"à", @"đâu", @"sao", @"gì", @"mấy", @"nào", @"ai"
-    ];
-
+    // Strict Vietnamese question detection: avoid false '?' on normal statements
+    // (such as "trời đẹp nhỉ", "biết rồi chứ", "không có đâu", "làm đi nào", "chẳng sao").
     NSArray<NSString *> *viStarters = @[
         @"tại sao", @"vì sao", @"làm sao", @"bao nhiêu", @"bao giờ",
         @"khi nào", @"lúc nào", @"ở đâu", @"có phải", @"cho hỏi",
-        @"hỏi chút", @"hỏi tí", @"ai biết", @"có ai"
+        @"hỏi chút", @"hỏi tí", @"ai biết", @"có ai", @"sao lại",
+        @"mấy giờ", @"thứ mấy", @"ngày mấy", @"giá bao nhiêu"
     ];
 
-    // Guard false positives where ending word is part of a common statement phrase.
-    NSArray<NSString *> *falsePositiveEndings = @[
-        @"làm gì", @"không có gì", @"có gì", @"một chút nào",
-        @"hôm nào", @"lúc nào", @"chẳng sao", @"không sao", @"chưa sao"
+    NSArray<NSString *> *viStrongEndings = @[
+        @"phải không", @"đúng không", @"được không", @"có không", @"có phải không",
+        @"làm sao", @"thế nào", @"như thế nào", @"ra sao",
+        @"bao nhiêu", @"bao giờ", @"lúc nào", @"khi nào", @"ở đâu",
+        @"tại sao", @"vì sao", @"cái gì", @"chuyện gì", @"điều gì",
+        @"mấy giờ", @"cái nào", @"chỗ nào", @"người nào",
+        @"không vậy", @"không thế", @"không ạ", @"không anh", @"không em", @"không chị", @"không bạn",
+        @"chưa vậy", @"chưa thế", @"chưa ạ", @"chưa anh", @"chưa em", @"chưa chị", @"chưa bạn",
+        @"rồi à", @"rồi hả", @"vậy à", @"thế à", @"vậy hả", @"thế hả",
+        @"đúng à", @"thật à", @"xong à", @"hết à", @"đi à", @"về à",
+        @"sao vậy", @"sao thế", @"gì vậy", @"gì thế", @"đâu vậy", @"đâu thế",
+        @"hả", @"hở"
     ];
 
-    // "có phải ... không / chưa" or clear interrogative starter always counts as question
+    // Negation statements that end with "không" / "chưa" / "đâu" / "gì" / "ai" and are NOT questions
+    NSArray<NSString *> *nonQuestionEndings = @[
+        @"không có gì", @"chẳng có gì", @"không sao", @"chẳng sao", @"chưa sao",
+        @"không có đâu", @"đâu có đâu", @"chẳng có đâu", @"chưa xong đâu", @"không được đâu",
+        @"cũng không", @"vẫn không", @"sẽ không", @"đã không", @"lại không", @"chứ không", @"mà không",
+        @"vẫn chưa", @"cũng chưa", @"vẫn còn chưa", @"chưa đâu", @"không đâu",
+        @"không có ai", @"chẳng có ai", @"không cần gì", @"làm gì đâu"
+    ];
+
+    if (MVIContainsBoundaryWord(c, nonQuestionEndings)) {
+        return NO;
+    }
+
     if (MVIStartsWithAny(c, viStarters)) {
         if ([c hasPrefix:@"hôm nào "] || [c hasPrefix:@"lúc nào "]) {
-            return MVIContainsBoundaryWord(c, @[@"không", @"chưa", @"nhỉ", @"thế", @"vậy", @"hả", @"à"]);
+            return MVIContainsBoundaryWord(c, @[@"không", @"chưa", @"thế", @"vậy", @"hả", @"à"]);
         }
         return YES;
     }
 
-    if (MVIContainsBoundaryWord(c, viEndings)) {
-        // Avoid forcing '?' on single short words like "ai", "không", "sao", "gì" unless clearly standalone question
-        if ([c isEqualToString:@"à"] || [c isEqualToString:@"hả"] || [c isEqualToString:@"sao"] ||
-            [c isEqualToString:@"gì"] || [c isEqualToString:@"đâu"]) {
-            return YES;
-        }
-        if (MVIContainsBoundaryWord(c, falsePositiveEndings)) {
-            if ([c hasSuffix:@"không sao"] || [c hasSuffix:@"chẳng sao"] || [c hasSuffix:@"không có gì"]) {
-                return NO;
-            }
-        }
-        // "thế" / "vậy" with question words inside
+    if (MVIContainsBoundaryWord(c, viStrongEndings)) {
+        return YES;
+    }
+
+    // Standalone "không" or "chưa" at end of a >= 2-word clause (e.g. "ăn cơm chưa", "đi chơi không")
+    if ([c containsString:@" "] && (MVIContainsBoundaryWord(c, @[@"không", @"chưa"]))) {
         return YES;
     }
 
     if ([c containsString:@" không "] && ([c hasSuffix:@"ạ"] || [c hasSuffix:@"nhé"] || [c hasSuffix:@"vậy"] || [c hasSuffix:@"thế"] || [c hasSuffix:@"anh"] || [c hasSuffix:@"chị"] || [c hasSuffix:@"em"] || [c hasSuffix:@"bạn"] || [c hasSuffix:@"ơi"])) {
-        return YES;
-    }
-
-    if (([c hasSuffix:@"gì vậy"] || [c hasSuffix:@"gì thế"] || [c hasSuffix:@"đâu vậy"] || [c hasSuffix:@"đâu thế"] || [c hasSuffix:@"sao vậy"] || [c hasSuffix:@"sao thế"] || [c hasSuffix:@"rồi à"] || [c hasSuffix:@"rồi hả"] || [c hasSuffix:@"chưa vậy"] || [c hasSuffix:@"chưa thế"] || [c hasSuffix:@"không vậy"] || [c hasSuffix:@"không thế"])) {
         return YES;
     }
 
@@ -531,9 +534,42 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
     return s;
 }
 
++ (NSString *)applyCustomReplacements:(NSString *)input {
+    if (input.length == 0) return @"";
+    NSArray<NSDictionary<NSString *, NSString *> *> *rules = [MVIConfig shared].customReplacements;
+    if (rules.count == 0) return input;
+
+    // Sort longest spoken phrase first so multi-word rules match before single words
+    NSArray<NSDictionary<NSString *, NSString *> *> *sorted = [rules sortedArrayUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+        NSUInteger la = [a[@"from"] length];
+        NSUInteger lb = [b[@"from"] length];
+        if (la > lb) return NSOrderedAscending;
+        if (la < lb) return NSOrderedDescending;
+        return NSOrderedSame;
+    }];
+
+    NSString *s = input;
+    for (NSDictionary *rule in sorted) {
+        NSString *from = [rule[@"from"] isKindOfClass:[NSString class]] ? [rule[@"from"] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] : @"";
+        NSString *to = [rule[@"to"] isKindOfClass:[NSString class]] ? rule[@"to"] : @"";
+        if (from.length == 0) continue;
+        NSString *escaped = [NSRegularExpression escapedPatternForString:from];
+        NSString *pat = [NSString stringWithFormat:@"(?:^|(?<=[\\s,.;:!?()\"\\n]))%@(?=$|[\\s,.;:!?()\"\\n])", escaped];
+        NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:pat
+                                                                            options:NSRegularExpressionCaseInsensitive
+                                                                              error:nil];
+        if (re) {
+            NSString *escapedTemplate = [NSRegularExpression escapedTemplateForString:to];
+            s = [re stringByReplacingMatchesInString:s options:0 range:NSMakeRange(0, s.length) withTemplate:escapedTemplate];
+        }
+    }
+    return s;
+}
+
 + (NSString *)applySpokenPunctuationCommands:(NSString *)input language:(MVILanguage)language {
     if (input.length == 0) return @"";
     NSString *s = [input precomposedStringWithCanonicalMapping];
+    s = [self applyCustomReplacements:s];
     if (language == MVILanguageVI) {
         s = [self applyVietnameseMoneyAndYearNormalization:s];
     }
@@ -608,8 +644,13 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
             @[[NSString stringWithFormat:@"%@dấu\\s+phẩy%@[.,;!?]*", wbL, wbR], @","],
             @[[NSString stringWithFormat:@"%@hô\\s+phẩy%@[.,;!?]*", wbL, wbR], @","],
 
+            @[[NSString stringWithFormat:@"%@xuống\\s+dòng\\s+đi%@", wbL, wbR], @"\n"],
+            @[[NSString stringWithFormat:@"%@xuống\\s+hàng\\s+đi%@", wbL, wbR], @"\n"],
             @[[NSString stringWithFormat:@"%@xuống\\s+dòng%@", wbL, wbR], @"\n"],
+            @[[NSString stringWithFormat:@"%@xuống\\s+hàng%@", wbL, wbR], @"\n"],
             @[[NSString stringWithFormat:@"%@dòng\\s+mới%@", wbL, wbR], @"\n"],
+            @[[NSString stringWithFormat:@"%@dấu\\s+cách%@", wbL, wbR], @" "],
+            @[[NSString stringWithFormat:@"%@cách\\s+ra%@", wbL, wbR], @" "],
             @[[NSString stringWithFormat:@"%@mở\\s+ngoặc\\s+kép%@", wbL, wbR], @"\""],
             @[[NSString stringWithFormat:@"%@đóng\\s+ngoặc\\s+kép%@", wbL, wbR], @"\""],
             @[[NSString stringWithFormat:@"%@mở\\s+ngoặc%@", wbL, wbR], @"("],
@@ -693,7 +734,7 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
             s = [re stringByReplacingMatchesInString:s
                                              options:0
                                                range:NSMakeRange(0, s.length)
-                                        withTemplate:@"$1?"];
+                                        withTemplate:@"$1 ?"];
         }
     }
     return s;
@@ -706,8 +747,10 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
     NSArray<NSArray<NSString *> *> *fixes = @[
         // Collapse horizontal spaces (keep newlines)
         @[@"[ \\t]{2,}", @" "],
-        // Remove space before punctuation
-        @[@"\\s+([,.;:!?\\)])", @"$1"],
+        // Remove space before punctuation EXCEPT '?' (user prefers a space before '?')
+        @[@"\\s+([,.;:!\\)])", @"$1"],
+        // Ensure exactly one space before '?' when preceded by a non-space char
+        @[@"([^\\s\\n])\\s*\\?", @"$1 ?"],
         // Remove space right after opening paren
         @[@"\\(\\s+", @"("],
         // Remove spaces around newline
@@ -839,10 +882,18 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
 
     if (isFinal && result.length > 0 && !MVIEndsWithPunctuation(result)) {
         NSString *clause = [self lastClauseFromText:result];
-        result = [result stringByAppendingString:[self endMarkForClause:clause language:language]];
-    }
-    if ([result hasSuffix:@"?"]) {
-        result = [result stringByAppendingString:@" "];
+        NSString *mark = [self endMarkForClause:clause language:language];
+        if ([mark isEqualToString:@"?"]) {
+            result = [result stringByAppendingString:@" ? "];
+        } else {
+            result = [result stringByAppendingString:mark];
+        }
+    } else if ([result hasSuffix:@"?"]) {
+        if (![result hasSuffix:@" ?"]) {
+            result = [[result substringToIndex:result.length - 1] stringByAppendingString:@" ? "];
+        } else {
+            result = [result stringByAppendingString:@" "];
+        }
     }
 
     return result;
@@ -860,10 +911,18 @@ static BOOL MVIStartsWithAny(NSString *text, NSArray<NSString *> *prefixes) {
 
     if (isFinal && result.length > 0 && !MVIEndsWithPunctuation(result)) {
         NSString *clause = [self lastClauseFromText:result];
-        result = [result stringByAppendingString:[self endMarkForClause:clause language:language]];
-    }
-    if ([result hasSuffix:@"?"]) {
-        result = [result stringByAppendingString:@" "];
+        NSString *mark = [self endMarkForClause:clause language:language];
+        if ([mark isEqualToString:@"?"]) {
+            result = [result stringByAppendingString:@" ? "];
+        } else {
+            result = [result stringByAppendingString:mark];
+        }
+    } else if ([result hasSuffix:@"?"]) {
+        if (![result hasSuffix:@" ?"]) {
+            result = [[result substringToIndex:result.length - 1] stringByAppendingString:@" ? "];
+        } else {
+            result = [result stringByAppendingString:@" "];
+        }
     }
     return result;
 }

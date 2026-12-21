@@ -277,10 +277,17 @@
         NSMutableArray<NSString *> *hints = [NSMutableArray arrayWithArray:@[
             @"đì", @"ơ đì mé", @"đì mé", @"wtf", @"icon", @"biểu cảm",
             @"dấu phẩy", @"dấu chấm", @"chấm hỏi", @"xóa xóa xóa",
+            @"xuống dòng đi", @"cách ra",
             @"dấu cộng", @"dấu trừ", @"dấu nhân", @"dấu chia", @"dấu bằng",
             @"triệu", @"triệu rưỡi", @"nghìn", @"ngàn",
             @"VoiceVI", @"LabanKey", @"Messenger", @"Zalo"
         ]];
+        for (NSDictionary *rule in cfg.customReplacements) {
+            NSString *from = rule[@"from"];
+            if ([from isKindOfClass:[NSString class]] && from.length > 0) {
+                [hints addObject:from];
+            }
+        }
         if (cfg.habitMemoryEnabled) {
             NSArray<NSString *> *learned = [[MVIHabitMemory shared] topSuggestedPhrases:30];
             if (learned.count > 0) {

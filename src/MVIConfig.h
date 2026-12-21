@@ -31,6 +31,7 @@ typedef NS_ENUM(NSInteger, MVIMode) {
 @property (nonatomic, copy) NSString *sttEndpointURL;
 @property (nonatomic, copy) NSString *sttApiKey;
 @property (nonatomic, copy) NSString *sttModel;
+@property (nonatomic, copy) NSArray<NSDictionary<NSString *, NSString *> *> *customReplacements;
 
 - (NSString *)localeIdentifier;
 - (NSString *)shortLanguageCode;

@@ -183,6 +183,18 @@ static NSString *const kPrefPrefix = @"com.neon.messengervoicevi.";
     [[self store] setObject:(sttModel ?: @"whisper-large-v3-turbo") forKey:[kPrefPrefix stringByAppendingString:@"sttModel"]];
 }
 
+- (NSArray<NSDictionary<NSString *, NSString *> *> *)customReplacements {
+    id obj = [[self store] objectForKey:[kPrefPrefix stringByAppendingString:@"customReplacements"]];
+    if ([obj isKindOfClass:[NSArray class]]) {
+        return obj;
+    }
+    return @[];
+}
+
+- (void)setCustomReplacements:(NSArray<NSDictionary<NSString *, NSString *> *> *)customReplacements {
+    [[self store] setObject:(customReplacements ?: @[]) forKey:[kPrefPrefix stringByAppendingString:@"customReplacements"]];
+}
+
 - (NSString *)localeIdentifier {
     return self.language == MVILanguageEN ? @"en-US" : @"vi-VN";
 }
@@ -196,7 +208,7 @@ static NSString *const kPrefPrefix = @"com.neon.messengervoicevi.";
     NSArray<NSString *> *keys = @[
         @"language", @"mode", @"smartPause", @"autoInsert", @"autoCopy",
         @"onDevice", @"habitMemory", @"autoHideKb", @"aiChatMode", @"commaPause", @"periodPause", @"hasPos", @"floatX", @"floatY",
-        @"sttEndpoint", @"sttModel", @"sttApiKey"
+        @"sttEndpoint", @"sttModel", @"sttApiKey", @"customReplacements"
     ];
     for (NSString *k in keys) {
         [d removeObjectForKey:[kPrefPrefix stringByAppendingString:k]];
