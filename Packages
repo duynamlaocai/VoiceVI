@@ -1,16 +1,16 @@
 Package: com.neon.voicevi
-Version: 1.4.1
+Version: 1.4.2
 Architecture: iphoneos-arm64e
 Maintainer: Neon
 Installed-Size: 732
 Depends: mobilesubstrate | ellekit, firmware (>= 15.0)
 Conflicts: com.neon.messengervoicevi
 Replaces: com.neon.messengervoicevi
-Filename: debs/com.neon.voicevi_1.4.1_iphoneos-arm64e.deb
-Size: 130388
-MD5sum: 0def4c0df925b2401cbf4335f1366a37
-SHA1: cc24fd0676054fd7c1cb1f75a09b6b2fdc966fd2
-SHA256: 22b69c2d5ab7a6d0f8002687c2cf9a5f061c463ed64b45bcbae18af3198d449c
+Filename: debs/com.neon.voicevi_1.4.2_iphoneos-arm64e.deb
+Size: 131774
+MD5sum: 4af435af4db1e228e3165a5fa09c4c92
+SHA1: 40464f4374e2edc4fdf762c45cc977274048d2a6
+SHA256: 867f72c47299a0a744cdf3a8252b3435c0dbef90c54f92b09c7f711a2ab5d291
 Section: Tweaks
 Description: Auto-show voice-to-text mic whenever the keyboard opens (works with LabanKey & all keyboards, RootHide).
 Author: Neon
