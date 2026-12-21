@@ -181,25 +181,19 @@
             return;
         }
 
-        // In Hỏi AI mode, always route audio directly to Gemini so it answers immediately.
-        // In normal dictation mode (Hỏi AI OFF), use Apple Speech live streaming so words appear in real time as you speak.
-        if (cfg.aiChatMode) {
-            if (cfg.sttApiKey.length > 0) {
-                self.usingWhisperFallback = YES;
-                [self beginAudioRecorderInternalForWhisper:YES];
-            } else {
-                [self emitError:@"Chế độ Hỏi AI cần Gemini API Key. Bấm nút Hỏi AI hoặc vào Cài đặt để dán Key." needsPlistHelp:YES];
-            }
+        // In Hỏi AI mode without a key, prompt immediately.
+        if (cfg.aiChatMode && cfg.sttApiKey.length == 0) {
+            [self emitError:@"Chế độ Hỏi AI cần Gemini API Key. Bấm nút Hỏi AI hoặc vào Cài đặt để dán Key." needsPlistHelp:YES];
             return;
         }
 
         // Critical guard: tccd aborts with SIGABRT if NSSpeechRecognitionUsageDescription is missing.
         if (![MVISpeechEngine hasSpeechRecognitionUsageDescription]) {
-            if (cfg.sttEndpointURL.length > 0 && cfg.sttApiKey.length > 0) {
+            if (cfg.sttApiKey.length > 0) {
                 self.usingWhisperFallback = YES;
                 [self beginAudioRecorderInternalForWhisper:YES];
             } else {
-                [self emitError:[NSString stringWithFormat:@"%@ thiếu quyền Nhận dạng giọng nói (NSSpeechRecognitionUsageDescription).\n• Dùng trong app có sẵn quyền này (Messenger, Ghi chú, Safari...), HOẶC\n• Nhập API Key Whisper/Groq trong Cài đặt (nút bánh răng).", [MVISpeechEngine hostAppName]]
+                [self emitError:[NSString stringWithFormat:@"%@ thiếu quyền Nhận dạng giọng nói (NSSpeechRecognitionUsageDescription).\n• Dùng trong app có sẵn quyền này (Messenger, Ghi chú, Safari...), HOẶC\n• Nhập API Key Gemini/Groq trong Cài đặt (nút bánh răng).", [MVISpeechEngine hostAppName]]
                  needsPlistHelp:YES];
             }
             return;
@@ -359,6 +353,13 @@
             self.latestFormattedText = formatted;
             if (isFinal) {
                 self.finalizedOnce = YES;
+                if ([MVIConfig shared].aiChatMode && formatted.length > 0) {
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        [self cleanupAppleSpeechWithCancel:NO];
+                        [self askGeminiWithText:formatted language:activeLang];
+                    });
+                    return;
+                }
                 [[MVIHabitMemory shared] learnFromText:formatted];
                 dispatch_async(dispatch_get_main_queue(), ^{
                     [self cleanupAppleSpeechWithCancel:NO];
@@ -388,8 +389,12 @@
                 if (fallbackText.length > 0) {
                     NSString *finalized = [MVIPunctuator formatText:fallbackText language:activeLang isFinal:YES];
                     self.finalizedOnce = YES;
-                    [self updateState:MVIStateIdle status:@"Bấm hoặc bấm giữ để ghi âm"];
-                    [self.delegate speechEngine:self didUpdateTranscript:finalized isFinal:YES];
+                    if ([MVIConfig shared].aiChatMode) {
+                        [self askGeminiWithText:finalized language:activeLang];
+                    } else {
+                        [self updateState:MVIStateIdle status:@"Bấm hoặc bấm giữ để ghi âm"];
+                        [self.delegate speechEngine:self didUpdateTranscript:finalized isFinal:YES];
+                    }
                 } else if (error.code == 1110 || error.code == 216 || error.code == 203 || error.code == 301) {
                     [self updateState:MVIStateIdle status:@"Không nghe rõ, thử lại"];
                 } else {
@@ -478,9 +483,9 @@
 
     NSDictionary *settings = @{
         AVFormatIDKey: @(kAudioFormatMPEG4AAC),
-        AVSampleRateKey: @44100.0,
+        AVSampleRateKey: forWhisper ? @16000.0 : @44100.0,
         AVNumberOfChannelsKey: @1,
-        AVEncoderBitRateKey: forWhisper ? @96000 : @64000,
+        AVEncoderBitRateKey: forWhisper ? @32000 : @64000,
         AVEncoderAudioQualityKey: @(AVAudioQualityHigh),
     };
 
@@ -528,14 +533,23 @@
         if (self.usingWhisperFallback) {
             self.usingWhisperFallback = NO;
             MVIConfig *cfg = [MVIConfig shared];
-            if (cfg.aiChatMode ||
-                [cfg.sttApiKey hasPrefix:@"AIza"] ||
-                [cfg.sttApiKey hasPrefix:@"AQ."] ||
-                [cfg.sttEndpointURL containsString:@"generativelanguage.googleapis.com"]) {
-                [self uploadAudioToGeminiEndpoint:url];
-            } else {
-                [self uploadAudioToWhisperEndpoint:url];
+            BOOL useGemini = (cfg.aiChatMode ||
+                              [cfg.sttApiKey hasPrefix:@"AIza"] ||
+                              [cfg.sttApiKey hasPrefix:@"AQ."] ||
+                              [cfg.sttEndpointURL containsString:@"generativelanguage.googleapis.com"]);
+            if (useGemini && cfg.aiChatMode) {
+                [self.delegate speechEngine:self didUpdateTranscript:@"⏳ Gemini đang trả lời..." isFinal:NO];
             }
+            __weak typeof(self) weakSelf = self;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) self = weakSelf;
+                if (!self) return;
+                if (useGemini) {
+                    [self uploadAudioToGeminiEndpoint:url];
+                } else {
+                    [self uploadAudioToWhisperEndpoint:url];
+                }
+            });
         } else {
             self.lastAudioFileURL = url;
             [self updateState:MVIStateIdle status:@"Đã lưu bản ghi âm"];
@@ -562,7 +576,8 @@
 
         // Safety timer: finalize with last partial if Apple's callback stalls.
         __weak typeof(self) weakSelf = self;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        NSTimeInterval waitSec = [MVIConfig shared].aiChatMode ? 0.55 : 1.0;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(waitSec * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) self = weakSelf;
             if (!self || self.finalizedOnce || self.state != MVIStateTranscribing) return;
             self.finalizedOnce = YES;
@@ -570,6 +585,10 @@
                                                    language:lang
                                                     isFinal:YES];
             [self cleanupAppleSpeech];
+            if ([MVIConfig shared].aiChatMode && finalText.length > 0) {
+                [self askGeminiWithText:finalText language:lang];
+                return;
+            }
             [self updateState:MVIStateIdle status:@"Bấm hoặc bấm giữ để ghi âm"];
             if (finalText.length > 0) {
                 [self.delegate speechEngine:self didUpdateTranscript:finalText isFinal:YES];
@@ -676,6 +695,106 @@ forHTTPHeaderField:@"Content-Type"];
         NSString *formatted = [MVIPunctuator formatText:text language:lang isFinal:YES];
         dispatch_async(dispatch_get_main_queue(), ^{
             [self.delegate speechEngine:self didUpdateTranscript:formatted isFinal:YES];
+        });
+        [self updateState:MVIStateIdle status:@"Bấm hoặc bấm giữ để ghi âm"];
+    }];
+    [task resume];
+}
+
+#pragma mark - Gemini Text Q&A (Fast Live Ask AI)
+
+- (void)askGeminiWithText:(NSString *)question language:(MVILanguage)lang {
+    MVIConfig *cfg = [MVIConfig shared];
+    NSString *apiKey = [cfg.sttApiKey stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (apiKey.length == 0) {
+        [self emitError:@"Chưa nhập Gemini API Key." needsPlistHelp:NO];
+        return;
+    }
+
+    NSString *model = [cfg.sttModel stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (model.length == 0 ||
+        [model.lowercaseString containsString:@"whisper"] ||
+        [model isEqualToString:@"gemini-2.5-flash"] ||
+        [model isEqualToString:@"gemini-2.5-flash-lite"]) {
+        model = @"gemini-3.5-flash-lite";
+    }
+
+    NSString *encodedKey = [apiKey stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]] ?: apiKey;
+    NSString *urlString = [NSString stringWithFormat:@"https://generativelanguage.googleapis.com/v1beta/models/%@:generateContent?key=%@", model, encodedKey];
+    NSURL *endpoint = [NSURL URLWithString:urlString];
+    if (!endpoint) {
+        [self emitError:@"Gemini Endpoint URL không hợp lệ." needsPlistHelp:NO];
+        return;
+    }
+
+    [self updateState:MVIStateTranscribing status:@"Gemini đang trả lời..."];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSString *preview = [NSString stringWithFormat:@"Hỏi: %@\n\n⏳ Gemini đang trả lời...", question];
+        [self.delegate speechEngine:self didUpdateTranscript:preview isFinal:NO];
+    });
+
+    NSString *prompt = (lang == MVILanguageVI)
+        ? [NSString stringWithFormat:@"Trả lời trực tiếp, ngắn gọn, tự nhiên bằng tiếng Việt cho câu hỏi sau (không giải thích dài dòng):\n%@", question]
+        : [NSString stringWithFormat:@"Answer directly and concisely in English:\n%@", question];
+
+    NSDictionary *payload = @{
+        @"contents": @[
+            @{
+                @"parts": @[
+                    @{ @"text": prompt }
+                ]
+            }
+        ],
+        @"generationConfig": @{
+            @"temperature": @0.3
+        }
+    };
+
+    NSError *jsonErr = nil;
+    NSData *body = [NSJSONSerialization dataWithJSONObject:payload options:0 error:&jsonErr];
+    if (!body || jsonErr) {
+        [self emitError:@"Lỗi đóng gói câu hỏi Gemini." needsPlistHelp:NO];
+        return;
+    }
+
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:endpoint];
+    req.HTTPMethod = @"POST";
+    req.timeoutInterval = 25.0;
+    [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    req.HTTPBody = body;
+
+    __weak typeof(self) weakSelf = self;
+    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:req
+                                                                 completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+
+        if (err) {
+            [self emitError:[NSString stringWithFormat:@"Lỗi mạng Gemini: %@", err.localizedDescription] needsPlistHelp:NO];
+            return;
+        }
+        NSHTTPURLResponse *http = (NSHTTPURLResponse *)resp;
+        if (http && (http.statusCode < 200 || http.statusCode >= 300)) {
+            NSString *raw = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] ?: @"";
+            NSString *shortRaw = raw.length > 160 ? [raw substringToIndex:160] : raw;
+            [self emitError:[NSString stringWithFormat:@"Gemini HTTP %ld: %@", (long)http.statusCode, shortRaw] needsPlistHelp:NO];
+            return;
+        }
+        NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        NSArray *candidates = [json isKindOfClass:[NSDictionary class]] ? json[@"candidates"] : nil;
+        NSDictionary *first = ([candidates isKindOfClass:[NSArray class]] && candidates.count > 0) ? candidates[0] : nil;
+        NSDictionary *content = [first isKindOfClass:[NSDictionary class]] ? first[@"content"] : nil;
+        NSArray *parts = [content isKindOfClass:[NSDictionary class]] ? content[@"parts"] : nil;
+        NSDictionary *p0 = ([parts isKindOfClass:[NSArray class]] && parts.count > 0) ? parts[0] : nil;
+        NSString *text = [p0 isKindOfClass:[NSDictionary class]] ? p0[@"text"] : nil;
+        text = [text isKindOfClass:[NSString class]] ? [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] : nil;
+
+        if (text.length == 0) {
+            [self emitError:@"Gemini không trả về câu trả lời." needsPlistHelp:NO];
+            return;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self.delegate speechEngine:self didUpdateTranscript:text isFinal:YES];
         });
         [self updateState:MVIStateIdle status:@"Bấm hoặc bấm giữ để ghi âm"];
     }];
