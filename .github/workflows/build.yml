@@ -17,7 +17,8 @@ jobs:
 
       - name: Install Theos & ldid
         run: |
-          brew install ldid
+          curl -fsSL https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_macosx_x86_64 -o /usr/local/bin/ldid
+          chmod +x /usr/local/bin/ldid
           git clone --recursive https://github.com/roothide/theos.git "$HOME/theos"
           mkdir -p "$HOME/theos/sdks"
           curl -sL https://github.com/theos/sdks/archive/master.tar.gz | tar -xz -C /tmp
