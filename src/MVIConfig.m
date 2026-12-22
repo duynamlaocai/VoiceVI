@@ -2,6 +2,10 @@
 
 static NSString *const kPrefPrefix = @"com.neon.messengervoicevi.";
 
+@interface MVIConfig ()
+@property (nonatomic, copy) NSArray<NSDictionary<NSString *, NSString *> *> *cachedCustomReplacements;
+@end
+
 @implementation MVIConfig
 
 + (instancetype)shared {
@@ -15,15 +19,6 @@ static NSString *const kPrefPrefix = @"com.neon.messengervoicevi.";
 
 - (NSUserDefaults *)store {
     return [NSUserDefaults standardUserDefaults];
-}
-
-- (NSUserDefaults *)sharedSuite {
-    static NSUserDefaults *suite = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        suite = [[NSUserDefaults alloc] initWithSuiteName:@"com.neon.voicevi"];
-    });
-    return suite;
 }
 
 - (instancetype)init {
@@ -166,64 +161,49 @@ static NSString *const kPrefPrefix = @"com.neon.messengervoicevi.";
 }
 
 - (NSString *)sttEndpointURL {
-    NSString *key = [kPrefPrefix stringByAppendingString:@"sttEndpoint"];
-    NSString *s = [[self store] stringForKey:key];
-    if (s.length == 0) s = [[self sharedSuite] stringForKey:key];
+    NSString *s = [[self store] stringForKey:[kPrefPrefix stringByAppendingString:@"sttEndpoint"]];
     return s ?: @"";
 }
 
 - (void)setSttEndpointURL:(NSString *)sttEndpointURL {
-    NSString *key = [kPrefPrefix stringByAppendingString:@"sttEndpoint"];
-    NSString *val = sttEndpointURL ?: @"";
-    [[self store] setObject:val forKey:key];
-    [[self sharedSuite] setObject:val forKey:key];
+    [[self store] setObject:(sttEndpointURL ?: @"") forKey:[kPrefPrefix stringByAppendingString:@"sttEndpoint"]];
 }
 
 - (NSString *)sttApiKey {
-    NSString *key = [kPrefPrefix stringByAppendingString:@"sttApiKey"];
-    NSString *s = [[self store] stringForKey:key];
-    if (s.length == 0) s = [[self sharedSuite] stringForKey:key];
+    NSString *s = [[self store] stringForKey:[kPrefPrefix stringByAppendingString:@"sttApiKey"]];
     return s ?: @"";
 }
 
 - (void)setSttApiKey:(NSString *)sttApiKey {
-    NSString *key = [kPrefPrefix stringByAppendingString:@"sttApiKey"];
-    NSString *val = sttApiKey ?: @"";
-    [[self store] setObject:val forKey:key];
-    [[self sharedSuite] setObject:val forKey:key];
+    [[self store] setObject:(sttApiKey ?: @"") forKey:[kPrefPrefix stringByAppendingString:@"sttApiKey"]];
 }
 
 - (NSString *)sttModel {
-    NSString *key = [kPrefPrefix stringByAppendingString:@"sttModel"];
-    NSString *s = [[self store] stringForKey:key];
-    if (s.length == 0) s = [[self sharedSuite] stringForKey:key];
+    NSString *s = [[self store] stringForKey:[kPrefPrefix stringByAppendingString:@"sttModel"]];
     return s.length > 0 ? s : @"whisper-large-v3-turbo";
 }
 
 - (void)setSttModel:(NSString *)sttModel {
-    NSString *key = [kPrefPrefix stringByAppendingString:@"sttModel"];
-    NSString *val = sttModel ?: @"whisper-large-v3-turbo";
-    [[self store] setObject:val forKey:key];
-    [[self sharedSuite] setObject:val forKey:key];
+    [[self store] setObject:(sttModel ?: @"whisper-large-v3-turbo") forKey:[kPrefPrefix stringByAppendingString:@"sttModel"]];
 }
 
 - (NSArray<NSDictionary<NSString *, NSString *> *> *)customReplacements {
-    NSString *key = [kPrefPrefix stringByAppendingString:@"customReplacements"];
-    id obj = [[self store] objectForKey:key];
-    if (![obj isKindOfClass:[NSArray class]] || [(NSArray *)obj count] == 0) {
-        obj = [[self sharedSuite] objectForKey:key];
+    if (self.cachedCustomReplacements) {
+        return self.cachedCustomReplacements;
     }
+    id obj = [[self store] objectForKey:[kPrefPrefix stringByAppendingString:@"customReplacements"]];
     if ([obj isKindOfClass:[NSArray class]]) {
-        return obj;
+        self.cachedCustomReplacements = obj;
+        return self.cachedCustomReplacements;
     }
-    return @[];
+    self.cachedCustomReplacements = @[];
+    return self.cachedCustomReplacements;
 }
 
 - (void)setCustomReplacements:(NSArray<NSDictionary<NSString *, NSString *> *> *)customReplacements {
-    NSString *key = [kPrefPrefix stringByAppendingString:@"customReplacements"];
     NSArray *val = customReplacements ?: @[];
-    [[self store] setObject:val forKey:key];
-    [[self sharedSuite] setObject:val forKey:key];
+    self.cachedCustomReplacements = val;
+    [[self store] setObject:val forKey:[kPrefPrefix stringByAppendingString:@"customReplacements"]];
 }
 
 - (NSString *)localeIdentifier {
@@ -244,6 +224,7 @@ static NSString *const kPrefPrefix = @"com.neon.messengervoicevi.";
     for (NSString *k in keys) {
         [d removeObjectForKey:[kPrefPrefix stringByAppendingString:k]];
     }
+    self.cachedCustomReplacements = @[];
 }
 
 @end

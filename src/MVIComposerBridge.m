@@ -51,7 +51,7 @@ static BOOL MVIIsVisibleView(UIView *v) {
     if (!window || ![window isKindOfClass:[UIWindow class]]) return NO;
     if (window.hidden || window.alpha < 0.05) return NO;
     if (window.windowLevel < UIWindowLevelNormal || window.windowLevel >= UIWindowLevelStatusBar - 1.0) return NO;
-    if (!window.rootViewController && !window.isKeyWindow) return NO;
+    if (!window.rootViewController) return NO;
 
     NSString *clsName = NSStringFromClass([window class]) ?: @"";
     if ([clsName containsString:@"TextEffects"] ||
