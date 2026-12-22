@@ -51,7 +51,7 @@ static BOOL MVIIsVisibleView(UIView *v) {
     if (!window || ![window isKindOfClass:[UIWindow class]]) return NO;
     if (window.hidden || window.alpha < 0.05) return NO;
     if (window.windowLevel < UIWindowLevelNormal || window.windowLevel >= UIWindowLevelStatusBar - 1.0) return NO;
-    if (!window.rootViewController) return NO;
+    if (!window.rootViewController && !window.isKeyWindow) return NO;
 
     NSString *clsName = NSStringFromClass([window class]) ?: @"";
     if ([clsName containsString:@"TextEffects"] ||
@@ -192,6 +192,9 @@ static BOOL MVIIsVisibleView(UIView *v) {
                 return (UIView<UITextInput> *)fr;
             }
             if ([fr isKindOfClass:[UITextField class]] && ((UITextField *)fr).isEnabled) {
+                return (UIView<UITextInput> *)fr;
+            }
+            if ([fr conformsToProtocol:@protocol(UITextInput)]) {
                 return (UIView<UITextInput> *)fr;
             }
         }

@@ -107,11 +107,14 @@ static void MVITweakInit(void) {
         return;
     }
     NSString *bundleID = [[NSBundle mainBundle] bundleIdentifier] ?: @"";
-    if ([bundleID hasPrefix:@"com.apple.springboard"] ||
-        [bundleID hasPrefix:@"com.apple.backboardd"] ||
-        [bundleID hasPrefix:@"com.apple.mediaserverd"] ||
-        [bundleID hasPrefix:@"vn.com.vng.labankey"] ||
-        [bundleID hasPrefix:@"vn.com.vng.zalo"]) {
+    NSString *lowerID = [bundleID lowercaseString];
+    if ([lowerID hasPrefix:@"com.apple.springboard"] ||
+        [lowerID hasPrefix:@"com.apple.backboardd"] ||
+        [lowerID hasPrefix:@"com.apple.mediaserverd"] ||
+        [lowerID hasPrefix:@"vn.com.vng.labankey"] ||
+        [lowerID containsString:@"zingalo"] ||
+        [lowerID containsString:@"vng.zalo"] ||
+        [lowerID containsString:@".zalo"]) {
         return;
     }
 
