@@ -62,6 +62,8 @@
 @property (nonatomic, assign) CFTimeInterval pressDownTime;
 @property (nonatomic, strong) UIImpactFeedbackGenerator *haptic;
 @property (nonatomic, copy) NSString *pendingInsertText;
+@property (nonatomic, strong) UIWindow *panelWindow;
+@property (nonatomic, weak) UIWindow *originHostWindow;
 
 @end
 
@@ -573,17 +575,48 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 
 #pragma mark - Present / Dismiss
 
+- (UIViewController *)panelPresenterVC {
+    UIViewController *vc = self.panelWindow.rootViewController ?: [MVIComposerBridge topViewController];
+    while (vc.presentedViewController && !vc.presentedViewController.isBeingDismissed) {
+        vc = vc.presentedViewController;
+    }
+    return vc;
+}
+
 - (void)presentInWindow:(UIWindow *)window {
     self.isAnimatingOut = NO;
+    self.originHostWindow = window;
     // Save active composer BEFORE hiding keyboard so insertText knows where to type.
     [MVIComposerBridge rememberCurrentInputExcluding:self];
     if ([MVIConfig shared].autoHideKeyboard) {
         [MVIComposerBridge dismissKeyboardInWindow:window];
     }
 
-    self.frame = window.bounds;
+    // Present in our own dedicated UIWindow so apps with custom UIWindow hitTest
+    // (such as Telegram's WindowHost) cannot steal or bypass touches on the panel.
+    UIWindow *pw = nil;
+    if (@available(iOS 13.0, *)) {
+        if (window.windowScene) {
+            pw = [[UIWindow alloc] initWithWindowScene:window.windowScene];
+        } else {
+            pw = [[UIWindow alloc] initWithFrame:window.bounds];
+        }
+    } else {
+        pw = [[UIWindow alloc] initWithFrame:window.bounds];
+    }
+    pw.frame = window.bounds;
+    pw.backgroundColor = UIColor.clearColor;
+    pw.opaque = NO;
+    pw.windowLevel = UIWindowLevelAlert + 50.0;
+    UIViewController *rootVC = [[UIViewController alloc] init];
+    rootVC.view.backgroundColor = UIColor.clearColor;
+    pw.rootViewController = rootVC;
+    self.panelWindow = pw;
+
+    self.frame = rootVC.view.bounds;
     self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [window addSubview:self];
+    [rootVC.view addSubview:self];
+    [pw makeKeyAndVisible];
     [self reloadHabitChips];
     [self layoutIfNeeded];
 
@@ -651,6 +684,14 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     } completion:^(BOOL finished) {
         [MVIComposerBridge clearRememberedInput];
         [self removeFromSuperview];
+        if (self.panelWindow) {
+            self.panelWindow.hidden = YES;
+            self.panelWindow.rootViewController = nil;
+            self.panelWindow = nil;
+        }
+        if (self.originHostWindow && !self.originHostWindow.hidden) {
+            [self.originHostWindow makeKeyWindow];
+        }
         if (self.onDismiss) self.onDismiss();
     }];
 }
@@ -882,10 +923,18 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 - (void)insertTextAndMaybeClose:(NSString *)text {
     MVIConfig *cfg = [MVIConfig shared];
     self.hidden = YES;
+    if (self.panelWindow) self.panelWindow.hidden = YES;
+    if (self.originHostWindow && !self.originHostWindow.hidden) {
+        [self.originHostWindow makeKeyWindow];
+    }
     BOOL inserted = [MVIComposerBridge insertTextIntoComposer:text
                                                 excludingView:self
                                                  copyFallback:cfg.autoCopyFallback];
     self.hidden = NO;
+    if (!inserted && self.panelWindow) {
+        self.panelWindow.hidden = NO;
+        [self.panelWindow makeKeyAndVisible];
+    }
     [self.haptic impactOccurred];
 
     if (inserted) {
@@ -1046,7 +1095,7 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 #pragma mark - Settings Alert (Pause Thresholds + Optional Whisper API)
 
 - (void)didTapSettings {
-    UIViewController *topVC = [MVIComposerBridge topViewController];
+    UIViewController *topVC = [self panelPresenterVC];
     if (!topVC) return;
 
     MVISettingsViewController *settingsVC = [[MVISettingsViewController alloc] init];
@@ -1073,7 +1122,7 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 }
 
 - (void)presentWhisperConfigAlert {
-    UIViewController *topVC = [MVIComposerBridge topViewController];
+    UIViewController *topVC = [self panelPresenterVC];
     if (!topVC) return;
 
     UIAlertController *picker = [UIAlertController alertControllerWithTitle:@"Chọn dịch vụ nhận dạng giọng nói"
@@ -1150,7 +1199,7 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
                          endpoint:(NSString *)presetEndpoint
                             model:(NSString *)presetModel
                           keyHint:(NSString *)hint {
-    UIViewController *topVC = [MVIComposerBridge topViewController];
+    UIViewController *topVC = [self panelPresenterVC];
     if (!topVC) return;
     MVIConfig *cfg = [MVIConfig shared];
 
@@ -1187,7 +1236,7 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 }
 
 - (void)presentGuideAlert {
-    UIViewController *topVC = [MVIComposerBridge topViewController];
+    UIViewController *topVC = [self panelPresenterVC];
     if (!topVC) return;
     NSString *guide =
         @"Tiếng Việt (100% vi-VN):\n"
