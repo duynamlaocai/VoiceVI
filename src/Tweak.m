@@ -32,6 +32,9 @@ static void MVIPositionButtonAboveKeyboard(UIWindow *win, CGRect kbEndFrame) {
 }
 
 static void MVIHandleKeyboardShowNotification(NSNotification *note, BOOL strictFrameCheck) {
+    if ([MVIFloatingButton shared].isPanelOpen) {
+        return;
+    }
     CGRect kbFrame = [note.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
     CGFloat screenH = UIScreen.mainScreen.bounds.size.height;
     if (strictFrameCheck && (kbFrame.size.height < 80.0 || kbFrame.origin.y >= screenH - 30.0)) {

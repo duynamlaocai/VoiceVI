@@ -9,7 +9,7 @@
 #import "MVISettingsViewController.h"
 #import "MVIWaveformView.h"
 
-@interface MVIVoicePanel () <MVISpeechEngineDelegate, UIGestureRecognizerDelegate>
+@interface MVIVoicePanel () <MVISpeechEngineDelegate, UIGestureRecognizerDelegate, UITextFieldDelegate>
 
 @property (nonatomic, strong) MVISpeechEngine *engine;
 
@@ -36,6 +36,10 @@
 @property (nonatomic, strong) UIButton *clearButton;
 @property (nonatomic, strong) UIButton *btnCopy;
 @property (nonatomic, strong) UIButton *insertButton;
+@property (nonatomic, strong) UIView *aiInputBar;
+@property (nonatomic, strong) UITextField *aiTextField;
+@property (nonatomic, strong) UIButton *aiSendButton;
+@property (nonatomic, assign) CGFloat aiKeyboardLift;
 
 @property (nonatomic, strong) UIView *audioActionRow;
 @property (nonatomic, strong) UIButton *playAudioButton;
@@ -78,8 +82,14 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
         _haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
         [self buildUI];
         [self refreshControlsFromConfigAnimated:NO];
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(handleAIKeyboardChange:) name:UIKeyboardWillChangeFrameNotification object:nil];
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(handleAIKeyboardHide:) name:UIKeyboardWillHideNotification object:nil];
     }
     return self;
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
 - (void)buildUI {
@@ -201,6 +211,35 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     [self.transcriptContainer addSubview:self.btnCopy];
     [self.transcriptContainer addSubview:self.insertButton];
 
+    // Direct text input bar inside transcript box when Hỏi AI mode is ON
+    self.aiInputBar = [[UIView alloc] init];
+    self.aiInputBar.backgroundColor = MVIColorHex(0x141418, 1.0);
+    self.aiInputBar.layer.cornerRadius = 10.0;
+    self.aiInputBar.layer.borderWidth = 0.8;
+    self.aiInputBar.layer.borderColor = MVIColorHex(0x7C3AED, 0.55).CGColor;
+    self.aiInputBar.hidden = YES;
+    [self.transcriptContainer addSubview:self.aiInputBar];
+
+    self.aiTextField = [[UITextField alloc] init];
+    self.aiTextField.textColor = UIColor.whiteColor;
+    self.aiTextField.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightRegular];
+    self.aiTextField.attributedPlaceholder = [[NSAttributedString alloc]
+        initWithString:@"Nhập câu hỏi cho AI..."
+            attributes:@{ NSForegroundColorAttributeName: [UIColor colorWithWhite:0.50 alpha:1.0] }];
+    self.aiTextField.returnKeyType = UIReturnKeySend;
+    self.aiTextField.clearButtonMode = UITextFieldViewModeWhileEditing;
+    self.aiTextField.delegate = self;
+    [self.aiInputBar addSubview:self.aiTextField];
+
+    self.aiSendButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [self.aiSendButton setTitle:@"Gửi" forState:UIControlStateNormal];
+    [self.aiSendButton setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    self.aiSendButton.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightBold];
+    self.aiSendButton.backgroundColor = MVIColorHex(0x7C3AED, 1.0);
+    self.aiSendButton.layer.cornerRadius = 8.0;
+    [self.aiSendButton addTarget:self action:@selector(didTapAISend) forControlEvents:UIControlEventTouchUpInside];
+    [self.aiInputBar addSubview:self.aiSendButton];
+
     // Audio mode action row (Play / Share voice note)
     self.audioActionRow = [[UIView alloc] init];
     self.audioActionRow.hidden = YES;
@@ -311,7 +350,7 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
         sheetH = h * 0.85;
     }
     if (!self.isAnimatingOut) {
-        self.sheetView.frame = CGRectMake(0, h - sheetH, w, sheetH);
+        self.sheetView.frame = CGRectMake(0, MAX(20.0, h - sheetH - self.aiKeyboardLift), w, sheetH);
     }
 
     BOOL compact = [MVIComposerBridge isAppExtension] || (sheetH <= 400.0);
@@ -402,14 +441,31 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     // Transcript box expanded upward (48 -> 216 = 168pt tall)
     CGFloat boxY = 48.0;
     CGFloat boxH = 168.0;
+    BOOL showAIInput = [MVIConfig shared].aiChatMode && ([MVIConfig shared].mode == MVIModeText);
     self.transcriptContainer.frame = CGRectMake(16, boxY, w - 32, boxH);
-    self.transcriptScrollView.frame = CGRectMake(0, 0, self.transcriptContainer.bounds.size.width, MAX(20.0, boxH - 8.0));
-    [self layoutTranscriptLabel];
+    CGFloat tcW = self.transcriptContainer.bounds.size.width;
 
-    CGFloat btnY = boxH - 30.0;
-    self.clearButton.frame = CGRectMake(12, btnY, 46, 24);
-    self.insertButton.frame = CGRectMake(self.transcriptContainer.bounds.size.width - 108, btnY, 96, 24);
-    self.btnCopy.frame = CGRectMake(CGRectGetMinX(self.insertButton.frame) - 74, btnY, 68, 24);
+    if (showAIInput) {
+        self.aiInputBar.hidden = NO;
+        self.aiInputBar.frame = CGRectMake(8, boxH - 40.0, tcW - 16.0, 34.0);
+        self.aiSendButton.frame = CGRectMake(self.aiInputBar.bounds.size.width - 52.0, 3.0, 48.0, 28.0);
+        self.aiTextField.frame = CGRectMake(10.0, 2.0, CGRectGetMinX(self.aiSendButton.frame) - 14.0, 30.0);
+
+        CGFloat btnY = boxH - 66.0;
+        self.clearButton.frame = CGRectMake(12, btnY, 46, 22);
+        self.insertButton.frame = CGRectMake(tcW - 108, btnY, 96, 22);
+        self.btnCopy.frame = CGRectMake(CGRectGetMinX(self.insertButton.frame) - 74, btnY, 68, 22);
+        self.transcriptScrollView.frame = CGRectMake(0, 0, tcW, MAX(20.0, btnY - 2.0));
+    } else {
+        self.aiInputBar.hidden = YES;
+        self.aiInputBar.frame = CGRectZero;
+        self.transcriptScrollView.frame = CGRectMake(0, 0, tcW, MAX(20.0, boxH - 8.0));
+        CGFloat btnY = boxH - 30.0;
+        self.clearButton.frame = CGRectMake(12, btnY, 46, 24);
+        self.insertButton.frame = CGRectMake(tcW - 108, btnY, 96, 24);
+        self.btnCopy.frame = CGRectMake(CGRectGetMinX(self.insertButton.frame) - 74, btnY, 68, 24);
+    }
+    [self layoutTranscriptLabel];
 
     self.audioActionRow.frame = CGRectMake(16, boxY + 26, w - 32, 40);
     CGFloat thirdW = (self.audioActionRow.bounds.size.width - 16.0) / 3.0;
@@ -640,6 +696,11 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
 
     self.aiChatButton.backgroundColor = cfg.aiChatMode ? MVIColorHex(0x5B21B6, 1.0) : MVIColorHex(0x27272B, 1.0);
     [self.aiChatButton setTitleColor:(cfg.aiChatMode ? MVIColorHex(0xE9D5FF, 1.0) : [UIColor colorWithWhite:0.75 alpha:1.0]) forState:UIControlStateNormal];
+    self.aiInputBar.hidden = !(cfg.aiChatMode && isText);
+    if (!cfg.aiChatMode && self.aiTextField.isFirstResponder) {
+        [self.aiTextField resignFirstResponder];
+    }
+    [self setNeedsLayout];
 
     self.micIcon.showTextBadge = isText;
     self.habitScrollView.hidden = YES;
@@ -733,7 +794,54 @@ static UIColor *MVIColorHex(uint32_t hex, CGFloat alpha) {
     }
     [self.haptic impactOccurred];
     [self refreshControlsFromConfigAnimated:NO];
-    [MVIComposerBridge showToast:(cfg.aiChatMode ? @"Hỏi AI: BẬT (nói để hỏi Gemini)" : @"Hỏi AI: TẮT (chuyển giọng nói trực tiếp)")];
+    [MVIComposerBridge showToast:(cfg.aiChatMode ? @"Hỏi AI: BẬT (nói hoặc gõ để hỏi Gemini)" : @"Hỏi AI: TẮT (chuyển giọng nói trực tiếp)")];
+}
+
+- (void)didTapAISend {
+    NSString *q = [self.aiTextField.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
+    if (q.length == 0) {
+        [MVIComposerBridge showToast:@"Hãy nhập câu hỏi trước"];
+        return;
+    }
+    MVIConfig *cfg = [MVIConfig shared];
+    if (cfg.sttApiKey.length == 0) {
+        [MVIComposerBridge showToast:@"Chưa nhập Gemini API Key trong Cài đặt"];
+        return;
+    }
+    [self.aiTextField resignFirstResponder];
+    self.aiTextField.text = @"";
+    [self.haptic impactOccurred];
+    [self.engine askGeminiWithText:q language:cfg.language];
+}
+
+- (BOOL)textFieldShouldReturn:(UITextField *)textField {
+    if (textField == self.aiTextField) {
+        [self didTapAISend];
+        return NO;
+    }
+    return YES;
+}
+
+- (void)handleAIKeyboardChange:(NSNotification *)note {
+    if (!self.aiTextField.isFirstResponder) return;
+    CGRect endFrame = [note.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
+    CGFloat screenH = self.bounds.size.height > 0 ? self.bounds.size.height : UIScreen.mainScreen.bounds.size.height;
+    CGFloat kbH = MAX(0.0, screenH - endFrame.origin.y);
+    // Lift sheet just enough so the transcript/input box clears the keyboard comfortably
+    self.aiKeyboardLift = (kbH > 60.0) ? MAX(0.0, kbH - 130.0) : 0.0;
+    [UIView animateWithDuration:0.22 animations:^{
+        [self setNeedsLayout];
+        [self layoutIfNeeded];
+    }];
+}
+
+- (void)handleAIKeyboardHide:(NSNotification *)note {
+    if (self.aiKeyboardLift <= 0.0) return;
+    self.aiKeyboardLift = 0.0;
+    [UIView animateWithDuration:0.22 animations:^{
+        [self setNeedsLayout];
+        [self layoutIfNeeded];
+    }];
 }
 
 - (void)didTapAudioMode {

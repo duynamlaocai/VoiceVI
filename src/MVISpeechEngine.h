@@ -30,6 +30,7 @@ typedef NS_ENUM(NSInteger, MVIState) {
 
 - (void)startTextDictation;
 - (void)startAudioRecording;
+- (void)askGeminiWithText:(NSString *)question language:(MVILanguage)lang;
 - (void)stop;
 - (void)cancel;
 
