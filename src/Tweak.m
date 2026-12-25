@@ -32,6 +32,10 @@ static void MVIPositionButtonAboveKeyboard(UIWindow *win, CGRect kbEndFrame) {
 }
 
 static void MVIHandleKeyboardShowNotification(NSNotification *note, BOOL strictFrameCheck) {
+    if ([MVIConfig shared].isCurrentAppIgnored) {
+        [[MVIFloatingButton shared] setOverlayHidden:YES];
+        return;
+    }
     if ([MVIFloatingButton shared].isPanelOpen) {
         return;
     }
@@ -114,7 +118,8 @@ static void MVITweakInit(void) {
         [lowerID hasPrefix:@"vn.com.vng.labankey"] ||
         [lowerID containsString:@"zingalo"] ||
         [lowerID containsString:@"vng.zalo"] ||
-        [lowerID containsString:@".zalo"]) {
+        [lowerID containsString:@".zalo"] ||
+        [[MVIConfig shared] isCurrentAppIgnored]) {
         return;
     }
 

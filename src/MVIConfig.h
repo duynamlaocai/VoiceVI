@@ -23,6 +23,7 @@ typedef NS_ENUM(NSInteger, MVIMode) {
 @property (nonatomic, assign) BOOL habitMemoryEnabled;
 @property (nonatomic, assign) BOOL autoHideKeyboard;
 @property (nonatomic, assign) BOOL aiChatMode;
+@property (nonatomic, assign) BOOL disableInCurrentApp;
 @property (nonatomic, assign) double commaPauseThreshold;
 @property (nonatomic, assign) double periodPauseThreshold;
 @property (nonatomic, assign) double floatingX;
@@ -32,9 +33,12 @@ typedef NS_ENUM(NSInteger, MVIMode) {
 @property (nonatomic, copy) NSString *sttApiKey;
 @property (nonatomic, copy) NSString *sttModel;
 @property (nonatomic, copy) NSArray<NSDictionary<NSString *, NSString *> *> *customReplacements;
+@property (nonatomic, copy) NSArray<NSString *> *ignoredBundleIDs;
 
 - (NSString *)localeIdentifier;
 - (NSString *)shortLanguageCode;
+- (BOOL)isBundleIDIgnored:(NSString *)bundleID;
+- (BOOL)isCurrentAppIgnored;
 - (void)resetDefaults;
 
 @end

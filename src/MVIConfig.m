@@ -1,9 +1,11 @@
 #import "MVIConfig.h"
 
 static NSString *const kPrefPrefix = @"com.neon.messengervoicevi.";
+static NSString *const kSharedIgnoredAppsPlist = @"/var/mobile/Library/Preferences/com.neon.voicevi.ignored.plist";
 
 @interface MVIConfig ()
 @property (nonatomic, copy) NSArray<NSDictionary<NSString *, NSString *> *> *cachedCustomReplacements;
+@property (nonatomic, copy) NSArray<NSString *> *cachedIgnoredBundleIDs;
 @end
 
 @implementation MVIConfig
@@ -35,6 +37,7 @@ static NSString *const kPrefPrefix = @"com.neon.messengervoicevi.";
             [kPrefPrefix stringByAppendingString:@"habitMemory"]: @YES,
             [kPrefPrefix stringByAppendingString:@"autoHideKb"]: @YES,
             [kPrefPrefix stringByAppendingString:@"aiChatMode"]: @NO,
+            [kPrefPrefix stringByAppendingString:@"disableInCurrentApp"]: @NO,
             [kPrefPrefix stringByAppendingString:@"commaPause"]: @(0.55),
             [kPrefPrefix stringByAppendingString:@"periodPause"]: @(1.15),
             [kPrefPrefix stringByAppendingString:@"hasPos"]: @NO,
@@ -116,6 +119,14 @@ static NSString *const kPrefPrefix = @"com.neon.messengervoicevi.";
 
 - (void)setAiChatMode:(BOOL)aiChatMode {
     [[self store] setBool:aiChatMode forKey:[kPrefPrefix stringByAppendingString:@"aiChatMode"]];
+}
+
+- (BOOL)disableInCurrentApp {
+    return [[self store] boolForKey:[kPrefPrefix stringByAppendingString:@"disableInCurrentApp"]];
+}
+
+- (void)setDisableInCurrentApp:(BOOL)disableInCurrentApp {
+    [[self store] setBool:disableInCurrentApp forKey:[kPrefPrefix stringByAppendingString:@"disableInCurrentApp"]];
 }
 
 - (double)commaPauseThreshold {
@@ -206,6 +217,65 @@ static NSString *const kPrefPrefix = @"com.neon.messengervoicevi.";
     [[self store] setObject:val forKey:[kPrefPrefix stringByAppendingString:@"customReplacements"]];
 }
 
+- (NSArray<NSString *> *)ignoredBundleIDs {
+    if (self.cachedIgnoredBundleIDs) {
+        return self.cachedIgnoredBundleIDs;
+    }
+    NSMutableOrderedSet<NSString *> *merged = [NSMutableOrderedSet orderedSet];
+    id localObj = [[self store] objectForKey:[kPrefPrefix stringByAppendingString:@"ignoredBundleIDs"]];
+    if ([localObj isKindOfClass:[NSArray class]]) {
+        for (id item in (NSArray *)localObj) {
+            if ([item isKindOfClass:[NSString class]] && [(NSString *)item length] > 0) {
+                [merged addObject:[(NSString *)item lowercaseString]];
+            }
+        }
+    }
+    NSDictionary *sharedDict = [NSDictionary dictionaryWithContentsOfFile:kSharedIgnoredAppsPlist];
+    if ([sharedDict isKindOfClass:[NSDictionary class]] && [sharedDict[@"ignored"] isKindOfClass:[NSArray class]]) {
+        for (id item in (NSArray *)sharedDict[@"ignored"]) {
+            if ([item isKindOfClass:[NSString class]] && [(NSString *)item length] > 0) {
+                [merged addObject:[(NSString *)item lowercaseString]];
+            }
+        }
+    }
+    self.cachedIgnoredBundleIDs = merged.array;
+    return self.cachedIgnoredBundleIDs;
+}
+
+- (void)setIgnoredBundleIDs:(NSArray<NSString *> *)ignoredBundleIDs {
+    NSMutableOrderedSet<NSString *> *clean = [NSMutableOrderedSet orderedSet];
+    for (id item in ignoredBundleIDs) {
+        if ([item isKindOfClass:[NSString class]]) {
+            NSString *trimmed = [[(NSString *)item stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] lowercaseString];
+            if (trimmed.length > 0) {
+                [clean addObject:trimmed];
+            }
+        }
+    }
+    NSArray<NSString *> *val = clean.array;
+    self.cachedIgnoredBundleIDs = val;
+    [[self store] setObject:val forKey:[kPrefPrefix stringByAppendingString:@"ignoredBundleIDs"]];
+    // Best-effort cross-app sync when host process is unsandboxed (e.g. Settings/Notes/Safari)
+    [@{ @"ignored": val } writeToFile:kSharedIgnoredAppsPlist atomically:YES];
+}
+
+- (BOOL)isBundleIDIgnored:(NSString *)bundleID {
+    if (bundleID.length == 0) return NO;
+    NSString *lower = [bundleID lowercaseString];
+    for (NSString *ignored in [self ignoredBundleIDs]) {
+        if ([lower isEqualToString:ignored]) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+- (BOOL)isCurrentAppIgnored {
+    if (self.disableInCurrentApp) return YES;
+    NSString *bundleID = [[NSBundle mainBundle] bundleIdentifier] ?: @"";
+    return [self isBundleIDIgnored:bundleID];
+}
+
 - (NSString *)localeIdentifier {
     return self.language == MVILanguageEN ? @"en-US" : @"vi-VN";
 }
@@ -218,13 +288,15 @@ static NSString *const kPrefPrefix = @"com.neon.messengervoicevi.";
     NSUserDefaults *d = [self store];
     NSArray<NSString *> *keys = @[
         @"language", @"mode", @"smartPause", @"autoInsert", @"autoCopy",
-        @"onDevice", @"habitMemory", @"autoHideKb", @"aiChatMode", @"commaPause", @"periodPause", @"hasPos", @"floatX", @"floatY",
-        @"sttEndpoint", @"sttModel", @"sttApiKey", @"customReplacements"
+        @"onDevice", @"habitMemory", @"autoHideKb", @"aiChatMode", @"disableInCurrentApp", @"commaPause", @"periodPause", @"hasPos", @"floatX", @"floatY",
+        @"sttEndpoint", @"sttModel", @"sttApiKey", @"customReplacements", @"ignoredBundleIDs"
     ];
     for (NSString *k in keys) {
         [d removeObjectForKey:[kPrefPrefix stringByAppendingString:k]];
     }
     self.cachedCustomReplacements = @[];
+    self.cachedIgnoredBundleIDs = @[];
+    [@{ @"ignored": @[] } writeToFile:kSharedIgnoredAppsPlist atomically:YES];
 }
 
 @end

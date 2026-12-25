@@ -1,6 +1,7 @@
 #import "MVISettingsViewController.h"
 #import "MVIConfig.h"
 #import "MVIComposerBridge.h"
+#import "MVIFloatingButton.h"
 #import "MVISpeechEngine.h"
 #import "MVIOfflinePackManager.h"
 #import "MVIHabitMemory.h"
@@ -12,24 +13,225 @@ typedef NS_ENUM(NSInteger, MVISettingsSection) {
 };
 
 typedef NS_ENUM(NSInteger, MVIToggleRow) {
-    MVIToggleRowSmartPunct = 0,
-    MVIToggleRowAutoHideKb = 1,
-    MVIToggleRowAutoInsert = 2,
-    MVIToggleRowHabitMem   = 3,
-    MVIToggleRowOnDevice   = 4,
-    MVIToggleRowCount      = 5,
+    MVIToggleRowSmartPunct  = 0,
+    MVIToggleRowAutoHideKb  = 1,
+    MVIToggleRowAutoInsert  = 2,
+    MVIToggleRowHabitMem    = 3,
+    MVIToggleRowOnDevice    = 4,
+    MVIToggleRowDisableHere = 5,
+    MVIToggleRowCount       = 6,
 };
 
 typedef NS_ENUM(NSInteger, MVIActionRow) {
-    MVIActionRowCustomRules   = 0,
-    MVIActionRowOfflinePack   = 1,
-    MVIActionRowDeleteOffline = 2,
-    MVIActionRowWhisperAPI    = 3,
-    MVIActionRowGuide         = 4,
-    MVIActionRowResetDefaults = 5,
-    MVIActionRowClearHabits   = 6,
-    MVIActionRowCount         = 7,
+    MVIActionRowIgnoredApps   = 0,
+    MVIActionRowCustomRules   = 1,
+    MVIActionRowOfflinePack   = 2,
+    MVIActionRowDeleteOffline = 3,
+    MVIActionRowWhisperAPI    = 4,
+    MVIActionRowGuide         = 5,
+    MVIActionRowResetDefaults = 6,
+    MVIActionRowClearHabits   = 7,
+    MVIActionRowCount         = 8,
 };
+
+@interface MVIIgnoredAppsViewController : UITableViewController
+@property (nonatomic, strong) NSMutableArray<NSDictionary<NSString *, NSString *> *> *apps;
+@end
+
+@implementation MVIIgnoredAppsViewController
+
+- (instancetype)init {
+    if (@available(iOS 13.0, *)) {
+        self = [super initWithStyle:UITableViewStyleInsetGrouped];
+    } else {
+        self = [super initWithStyle:UITableViewStyleGrouped];
+    }
+    return self;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"Bỏ qua ứng dụng";
+    if (@available(iOS 13.0, *)) {
+        self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    }
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd
+                                                                                           target:self
+                                                                                           action:@selector(didTapAddBundleID)];
+    [self buildAppList];
+}
+
+- (void)buildAppList {
+    NSMutableDictionary<NSString *, NSString *> *byBundle = [NSMutableDictionary dictionary];
+
+    // 1. Current host app
+    NSString *curID = [[NSBundle mainBundle] bundleIdentifier] ?: @"";
+    if (curID.length > 0) {
+        NSString *curName = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleDisplayName"]
+            ?: [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleName"]
+            ?: curID;
+        byBundle[[curID lowercaseString]] = [NSString stringWithFormat:@"%@ (App đang mở)", curName];
+    }
+
+    // 2. Dynamic device scan via LSApplicationWorkspace (works in unsandboxed / system apps)
+    Class wsCls = NSClassFromString(@"LSApplicationWorkspace");
+    SEL defaultSel = NSSelectorFromString(@"defaultWorkspace");
+    if (wsCls && [wsCls respondsToSelector:defaultSel]) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+        id ws = [wsCls performSelector:defaultSel];
+        SEL allSel = NSSelectorFromString(@"allInstalledApplications");
+        if (![ws respondsToSelector:allSel]) {
+            allSel = NSSelectorFromString(@"allApplications");
+        }
+        if (ws && [ws respondsToSelector:allSel]) {
+            NSArray *proxies = [ws performSelector:allSel];
+            if ([proxies isKindOfClass:[NSArray class]]) {
+                SEL idSel = NSSelectorFromString(@"applicationIdentifier");
+                SEL nameSel = NSSelectorFromString(@"localizedName");
+                SEL typeSel = NSSelectorFromString(@"applicationType");
+                for (id proxy in proxies) {
+                    NSString *bid = [proxy respondsToSelector:idSel] ? [proxy performSelector:idSel] : nil;
+                    if (![bid isKindOfClass:[NSString class]] || bid.length == 0) continue;
+                    NSString *appType = [proxy respondsToSelector:typeSel] ? [proxy performSelector:typeSel] : @"";
+                    if ([appType isKindOfClass:[NSString class]] && [appType isEqualToString:@"Internal"]) continue;
+                    NSString *name = [proxy respondsToSelector:nameSel] ? [proxy performSelector:nameSel] : bid;
+                    if (![name isKindOfClass:[NSString class]] || name.length == 0) name = bid;
+                    NSString *low = [bid lowercaseString];
+                    if (!byBundle[low]) {
+                        byBundle[low] = name;
+                    }
+                }
+            }
+        }
+#pragma clang diagnostic pop
+    }
+
+    // 3. Built-in common apps so sandboxed processes still get a full selectable list
+    NSArray<NSArray<NSString *> *> *builtins = @[
+        @[@"com.facebook.messenger", @"Messenger"],
+        @[@"com.facebook.facebook", @"Facebook"],
+        @[@"ph.telegra.telegraph", @"Telegram"],
+        @[@"com.zhiliaoapp.musically", @"TikTok"],
+        @[@"com.burbn.instagram", @"Instagram"],
+        @[@"com.burbn.barcelona", @"Threads"],
+        @[@"com.google.ios.youtube", @"YouTube"],
+        @[@"com.apple.mobilesafari", @"Safari"],
+        @[@"com.google.chrome.ios", @"Chrome"],
+        @[@"com.apple.mobilenotes", @"Ghi chú (Notes)"],
+        @[@"com.apple.mobilesms", @"Tin nhắn (iMessage)"],
+        @[@"com.google.gmail", @"Gmail"],
+        @[@"com.beeasy.shopee.vn", @"Shopee"],
+        @[@"com.grabtaxi.passenger", @"Grab"],
+        @[@"com.mservice.com.vn.momotransfer", @"MoMo"],
+        @[@"vn.com.techcombank.bb.app", @"Techcombank"],
+        @[@"com.vnpay.vietcombank", @"Vietcombank"],
+        @[@"com.mbmobile", @"MB Bank"],
+        @[@"com.garena.game.kgvn", @"Liên Quân Mobile"],
+        @[@"com.dts.freefireth", @"Free Fire"],
+        @[@"com.tencent.ig", @"PUBG Mobile"],
+        @[@"com.roblox.robloxmobile", @"Roblox"],
+    ];
+    for (NSArray<NSString *> *item in builtins) {
+        NSString *low = [item[0] lowercaseString];
+        if (!byBundle[low]) {
+            byBundle[low] = item[1];
+        }
+    }
+
+    // 4. Ensure any previously saved custom Bundle IDs remain visible
+    for (NSString *saved in [MVIConfig shared].ignoredBundleIDs) {
+        if (!byBundle[saved]) {
+            byBundle[saved] = saved;
+        }
+    }
+
+    NSMutableArray<NSDictionary<NSString *, NSString *> *> *list = [NSMutableArray array];
+    for (NSString *bid in byBundle) {
+        [list addObject:@{ @"bundleID": bid, @"name": byBundle[bid] ?: bid }];
+    }
+    [list sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+        BOOL ia = [[MVIConfig shared] isBundleIDIgnored:a[@"bundleID"]];
+        BOOL ib = [[MVIConfig shared] isBundleIDIgnored:b[@"bundleID"]];
+        if (ia != ib) return ia ? NSOrderedAscending : NSOrderedDescending;
+        return [a[@"name"] localizedCaseInsensitiveCompare:b[@"name"]];
+    }];
+    self.apps = list;
+}
+
+- (void)didTapAddBundleID {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Thêm Bundle ID cần bỏ qua"
+                                                                   message:@"Nhập mã Bundle ID của app không muốn hiện icon nổi (vd: com.zhiliaoapp.musically)"
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+        tf.placeholder = @"com.example.app";
+        tf.autocorrectionType = UITextAutocorrectionTypeNo;
+        tf.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    }];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"Bỏ qua" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        NSString *bid = [[alert.textFields[0].text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] lowercaseString] ?: @"";
+        if (bid.length == 0) return;
+        NSMutableArray *cur = [[MVIConfig shared].ignoredBundleIDs mutableCopy];
+        if (![cur containsObject:bid]) {
+            [cur addObject:bid];
+            [MVIConfig shared].ignoredBundleIDs = cur;
+        }
+        [weakSelf buildAppList];
+        [weakSelf.tableView reloadData];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return (NSInteger)self.apps.count;
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    return @"Tích chọn app không muốn hiện icon nổi Voice. Bấm + ở góc trên để thêm Bundle ID thủ công nếu app chưa có trong danh sách.";
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"IgnoredAppCell"];
+    if (!cell) {
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"IgnoredAppCell"];
+    }
+    NSDictionary *item = self.apps[indexPath.row];
+    NSString *bid = item[@"bundleID"] ?: @"";
+    NSString *name = item[@"name"] ?: bid;
+    BOOL ignored = [[MVIConfig shared] isBundleIDIgnored:bid];
+
+    cell.textLabel.text = name;
+    cell.detailTextLabel.text = bid;
+    cell.detailTextLabel.textColor = [UIColor colorWithWhite:0.55 alpha:1.0];
+    cell.accessoryType = ignored ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    NSDictionary *item = self.apps[indexPath.row];
+    NSString *bid = item[@"bundleID"] ?: @"";
+    if (bid.length == 0) return;
+
+    NSMutableArray<NSString *> *cur = [[MVIConfig shared].ignoredBundleIDs mutableCopy];
+    BOOL wasIgnored = [cur containsObject:bid];
+    if (wasIgnored) {
+        [cur removeObject:bid];
+    } else {
+        [cur addObject:bid];
+    }
+    [MVIConfig shared].ignoredBundleIDs = cur;
+    [tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationAutomatic];
+
+    NSString *curApp = [[[NSBundle mainBundle] bundleIdentifier] lowercaseString] ?: @"";
+    if ([bid isEqualToString:curApp] && !wasIgnored) {
+        [[MVIFloatingButton shared] setOverlayHidden:YES];
+    }
+}
+
+@end
 
 @interface MVICustomRulesViewController : UITableViewController
 @end
@@ -233,6 +435,14 @@ typedef NS_ENUM(NSInteger, MVIActionRow) {
                 cell.textLabel.text = @"Ưu tiên Apple Offline 100%";
                 sw.on = cfg.preferOnDevice;
                 break;
+            case MVIToggleRowDisableHere: {
+                NSString *appName = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleDisplayName"]
+                    ?: [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleName"]
+                    ?: @"app này";
+                cell.textLabel.text = [NSString stringWithFormat:@"Bỏ qua %@ (ẩn icon)", appName];
+                sw.on = cfg.disableInCurrentApp;
+                break;
+            }
             default:
                 break;
         }
@@ -251,6 +461,10 @@ typedef NS_ENUM(NSInteger, MVIActionRow) {
 
     MVIOfflinePackManager *pack = [MVIOfflinePackManager shared];
     switch ((MVIActionRow)indexPath.row) {
+        case MVIActionRowIgnoredApps:
+            cell.textLabel.text = @"Bỏ qua ứng dụng (danh sách app)";
+            cell.detailTextLabel.text = [NSString stringWithFormat:@"%lu app", (unsigned long)cfg.ignoredBundleIDs.count];
+            break;
         case MVIActionRowCustomRules:
             cell.textLabel.text = @"Từ điển cá nhân (thêm/bớt/gọi tắt)";
             cell.detailTextLabel.text = [NSString stringWithFormat:@"%lu mục", (unsigned long)cfg.customReplacements.count];
@@ -300,6 +514,13 @@ typedef NS_ENUM(NSInteger, MVIActionRow) {
         case MVIToggleRowSmartPunct: cfg.smartPausePunctuation = sender.on; break;
         case MVIToggleRowHabitMem:   cfg.habitMemoryEnabled = sender.on; break;
         case MVIToggleRowOnDevice:   cfg.preferOnDevice = sender.on; break;
+        case MVIToggleRowDisableHere:
+            cfg.disableInCurrentApp = sender.on;
+            if (sender.on) {
+                [[MVIFloatingButton shared] setOverlayHidden:YES];
+                [MVIComposerBridge showToast:@"Đã bỏ qua app này — icon nổi sẽ ẩn"];
+            }
+            break;
         default: break;
     }
     if (self.onConfigChanged) {
@@ -314,6 +535,11 @@ typedef NS_ENUM(NSInteger, MVIActionRow) {
     if (indexPath.section != MVISettingsSectionActions) return;
 
     switch ((MVIActionRow)indexPath.row) {
+        case MVIActionRowIgnoredApps: {
+            MVIIgnoredAppsViewController *ignoredVC = [[MVIIgnoredAppsViewController alloc] init];
+            [self.navigationController pushViewController:ignoredVC animated:YES];
+            break;
+        }
         case MVIActionRowCustomRules: {
             MVICustomRulesViewController *rulesVC = [[MVICustomRulesViewController alloc] init];
             [self.navigationController pushViewController:rulesVC animated:YES];
