@@ -103,27 +103,63 @@ static void MVIInstallKeyboardObservers(void) {
             [btn setOverlayHidden:YES];
         }
     }];
+
+    [nc addObserverForName:UIApplicationDidEnterBackgroundNotification
+                    object:nil
+                     queue:[NSOperationQueue mainQueue]
+                usingBlock:^(NSNotification *note) {
+        [[MVIFloatingButton shared] detachForBackground];
+    }];
+}
+
+static BOOL MVIIsAllowedHostProcess(void) {
+    NSBundle *mainBundle = [NSBundle mainBundle];
+    NSString *bundlePath = mainBundle.bundlePath ?: @"";
+    if ([bundlePath hasSuffix:@".appex"] || [mainBundle objectForInfoDictionaryKey:@"NSExtension"] != nil) {
+        return NO;
+    }
+
+    NSString *bundleID = mainBundle.bundleIdentifier ?: @"";
+    if (bundleID.length == 0) {
+        return NO;
+    }
+    NSString *lowerID = [bundleID lowercaseString];
+
+    // Hard block Zalo & LabanKey
+    if ([lowerID hasPrefix:@"vn.com.vng.labankey"] ||
+        [lowerID containsString:@"zingalo"] ||
+        [lowerID containsString:@"vng.zalo"] ||
+        [lowerID containsString:@".zalo"]) {
+        return NO;
+    }
+
+    // Allow all user-installed apps (/var/containers/Bundle/Application/...)
+    if ([bundlePath containsString:@"/Bundle/Application/"]) {
+        return YES;
+    }
+
+    // Strict allowlist for stock iOS apps (never inject into SpringBoard, InputUI,
+    // Spotlight, PosterBoard, InCallService, WebContent, XPCServices, or system daemons)
+    NSSet<NSString *> *allowedSystemApps = [NSSet setWithArray:@[
+        @"com.apple.mobilesms",
+        @"com.apple.mobilesafari",
+        @"com.apple.mobilenotes",
+        @"com.apple.mobilemail",
+    ]];
+    return [allowedSystemApps containsObject:lowerID];
 }
 
 __attribute__((constructor))
 static void MVITweakInit(void) {
-    if ([MVIComposerBridge isAppExtension]) {
-        return;
-    }
-    NSString *bundleID = [[NSBundle mainBundle] bundleIdentifier] ?: @"";
-    NSString *lowerID = [bundleID lowercaseString];
-    if ([lowerID hasPrefix:@"com.apple.springboard"] ||
-        [lowerID hasPrefix:@"com.apple.backboardd"] ||
-        [lowerID hasPrefix:@"com.apple.mediaserverd"] ||
-        [lowerID hasPrefix:@"vn.com.vng.labankey"] ||
-        [lowerID containsString:@"zingalo"] ||
-        [lowerID containsString:@"vng.zalo"] ||
-        [lowerID containsString:@".zalo"] ||
-        [[MVIConfig shared] isCurrentAppIgnored]) {
+    // Keep dyld constructor minimal and zero-I/O so system daemons never watchdog/respring.
+    if (!MVIIsAllowedHostProcess()) {
         return;
     }
 
     dispatch_async(dispatch_get_main_queue(), ^{
+        if ([[MVIConfig shared] isCurrentAppIgnored]) {
+            return;
+        }
         MVIInstallKeyboardObservers();
     });
 }

@@ -105,25 +105,27 @@ static const CGFloat kButtonSize = 48.0;
 
 - (NSArray<UIWindow *> *)allKnownWindows {
     NSMutableOrderedSet<UIWindow *> *set = [NSMutableOrderedSet orderedSet];
-    SEL allWinSel = NSSelectorFromString(@"allWindowsIncludingInternalWindows:onlyVisibleWindows:");
-    if ([UIWindow respondsToSelector:allWinSel]) {
-        typedef NSArray<UIWindow *> *(*AllWinFn)(id, SEL, BOOL, BOOL);
-        AllWinFn fn = (AllWinFn)[UIWindow methodForSelector:allWinSel];
-        NSArray<UIWindow *> *internalWins = fn([UIWindow class], allWinSel, YES, YES);
-        if ([internalWins isKindOfClass:[NSArray class]]) {
-            [set addObjectsFromArray:internalWins];
-        }
-    }
-    if (UIApplication.sharedApplication.windows.count > 0) {
-        [set addObjectsFromArray:UIApplication.sharedApplication.windows];
-    }
-    if (@available(iOS 13.0, *)) {
-        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
-            if ([scene isKindOfClass:[UIWindowScene class]]) {
-                [set addObjectsFromArray:((UIWindowScene *)scene).windows];
+    @try {
+        SEL allWinSel = NSSelectorFromString(@"allWindowsIncludingInternalWindows:onlyVisibleWindows:");
+        if ([UIWindow respondsToSelector:allWinSel]) {
+            typedef NSArray<UIWindow *> *(*AllWinFn)(id, SEL, BOOL, BOOL);
+            AllWinFn fn = (AllWinFn)[UIWindow methodForSelector:allWinSel];
+            NSArray<UIWindow *> *internalWins = fn([UIWindow class], allWinSel, YES, YES);
+            if ([internalWins isKindOfClass:[NSArray class]]) {
+                [set addObjectsFromArray:internalWins];
             }
         }
-    }
+        if (UIApplication.sharedApplication.windows.count > 0) {
+            [set addObjectsFromArray:UIApplication.sharedApplication.windows];
+        }
+        if (@available(iOS 13.0, *)) {
+            for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+                if ([scene isKindOfClass:[UIWindowScene class]]) {
+                    [set addObjectsFromArray:((UIWindowScene *)scene).windows];
+                }
+            }
+        }
+    } @catch (NSException *ignored) {}
     return set.array;
 }
 
@@ -208,11 +210,30 @@ static const CGFloat kButtonSize = 48.0;
 - (void)setOverlayHidden:(BOOL)hidden {
     self.hidden = hidden;
     if (hidden) {
+        if (self.superview && [NSStringFromClass([self.superview class]) isEqualToString:@"UIRemoteKeyboardWindow"]) {
+            [self removeFromSuperview];
+        }
         if (self.overlayWindow) {
             self.overlayWindow.hidden = YES;
         }
     } else if (![self activeKeyboardWindow] && self.overlayWindow) {
         self.overlayWindow.hidden = NO;
+    }
+}
+
+- (void)detachForBackground {
+    self.keyboardVisible = NO;
+    if (self.activePanel) {
+        [self.activePanel dismissPanel];
+    }
+    self.hidden = YES;
+    if (self.superview) {
+        [self removeFromSuperview];
+    }
+    if (self.overlayWindow) {
+        self.overlayWindow.hidden = YES;
+        self.overlayWindow.rootViewController = nil;
+        self.overlayWindow = nil;
     }
 }
 
