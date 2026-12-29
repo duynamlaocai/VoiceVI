@@ -7,7 +7,8 @@ include $(THEOS)/makefiles/common.mk
 TWEAK_NAME = VoiceVI
 
 VoiceVI_FILES = $(wildcard src/*.m)
-VoiceVI_FRAMEWORKS = UIKit Foundation AVFoundation Speech AudioToolbox QuartzCore
+VoiceVI_FRAMEWORKS = UIKit Foundation AVFoundation Speech AudioToolbox QuartzCore Security
+VoiceVI_LIBRARIES = sqlite3
 VoiceVI_CFLAGS = -fobjc-arc -Wall -Wno-deprecated-declarations
 VoiceVI_LDFLAGS = -Wl,-dead_strip
 

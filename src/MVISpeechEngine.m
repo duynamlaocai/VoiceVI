@@ -2,6 +2,7 @@
 #import "MVIPunctuator.h"
 #import "MVIOfflinePackManager.h"
 #import "MVIHabitMemory.h"
+#import "MVIRecordingStore.h"
 #import <AVFoundation/AVFoundation.h>
 #import <Speech/Speech.h>
 
@@ -27,6 +28,60 @@
 
 @implementation MVISpeechEngine
 
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(handleAudioInterruption:)
+                                                     name:AVAudioSessionInterruptionNotification
+                                                   object:nil];
+    }
+    return self;
+}
+
+- (void)handleAudioInterruption:(NSNotification *)note {
+    NSUInteger type = [note.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue];
+    if (type == AVAudioSessionInterruptionTypeBegan && self.state != MVIStateIdle) {
+        // Safely stop & preserve recording when a phone call or system audio interrupts
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self stop];
+        });
+    }
+}
+
+- (void)archiveCompletedRecordingWithAudioURL:(nullable NSURL *)audioURL
+                                     duration:(NSTimeInterval)duration
+                                     language:(MVILanguage)lang
+                                     provider:(NSString *)provider
+                                        model:(NSString *)model
+                                      rawText:(NSString *)rawText
+                                    cleanText:(NSString *)cleanText
+                                     segments:(NSArray<MVITranscriptSegment *> *)segments {
+    if (rawText.length == 0 && cleanText.length == 0 && !audioURL) return;
+    MVIRecordingRecord *rec = [[MVIRecordingRecord alloc] init];
+    rec.recordID = NSUUID.UUID.UUIDString;
+    NSDateFormatter *df = [[NSDateFormatter alloc] init];
+    df.dateFormat = @"dd/MM HH:mm";
+    NSString *title = [cleanText.length > 0 ? cleanText : rawText stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (title.length > 36) title = [[title substringToIndex:36] stringByAppendingString:@"..."];
+    rec.name = title.length > 0 ? title : [NSString stringWithFormat:@"Ghi âm %@", [df stringFromDate:[NSDate date]]];
+    rec.audioRelativePath = audioURL ? audioURL.lastPathComponent : @"";
+    rec.duration = MAX(duration, 0.0);
+    rec.createdAt = [[NSDate date] timeIntervalSince1970];
+    if (audioURL) {
+        NSDictionary *attrs = [[NSFileManager defaultManager] attributesOfItemAtPath:audioURL.path error:nil];
+        rec.fileSizeBytes = (int64_t)[attrs fileSize];
+    }
+    rec.languageCode = (lang == MVILanguageEN) ? @"en" : @"vi";
+    rec.providerName = provider ?: @"Apple Speech";
+    rec.modelName = model ?: @"";
+    rec.rawTranscript = rawText ?: @"";
+    rec.cleanTranscript = cleanText ?: @"";
+    rec.segments = segments ?: @[];
+    rec.status = @"completed";
+    [[MVIRecordingStore shared] saveRecord:rec];
+}
+
 + (NSString *)hostAppName {
     NSBundle *b = [NSBundle mainBundle];
     NSString *name = [b objectForInfoDictionaryKey:@"CFBundleDisplayName"]
@@ -46,6 +101,7 @@
 }
 
 - (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
     [_meterTimer invalidate];
     _meterTimer = nil;
     if (_audioPlayer) {
@@ -377,6 +433,45 @@
                     return;
                 }
                 [[MVIHabitMemory shared] learnFromText:formatted];
+                // Build timestamped segments + flag low-confidence spans for review
+                NSMutableArray<MVITranscriptSegment *> *segs = [NSMutableArray array];
+                NSMutableString *curRaw = [NSMutableString string];
+                NSTimeInterval segStart = 0;
+                NSTimeInterval segEnd = 0;
+                float confSum = 0;
+                NSUInteger confCnt = 0;
+                for (SFTranscriptionSegment *sfSeg in result.bestTranscription.segments) {
+                    if (curRaw.length == 0) segStart = sfSeg.timestamp;
+                    if (curRaw.length > 0) [curRaw appendString:@" "];
+                    [curRaw appendString:(sfSeg.substring ?: @"")];
+                    segEnd = MAX(segEnd, sfSeg.timestamp + sfSeg.duration);
+                    if (sfSeg.confidence > 0) {
+                        confSum += sfSeg.confidence;
+                        confCnt++;
+                    }
+                    if (curRaw.length >= 48 || (sfSeg == result.bestTranscription.segments.lastObject)) {
+                        MVITranscriptSegment *ts = [[MVITranscriptSegment alloc] init];
+                        ts.startTime = segStart;
+                        ts.endTime = segEnd;
+                        ts.rawText = [curRaw copy];
+                        ts.cleanText = [MVIPunctuator formatText:ts.rawText language:activeLang isFinal:NO];
+                        ts.confidence = confCnt > 0 ? (confSum / (float)confCnt) : 0.0f;
+                        ts.needsReview = (confCnt > 0 && ts.confidence < 0.45f);
+                        [segs addObject:ts];
+                        curRaw = [NSMutableString string];
+                        confSum = 0;
+                        confCnt = 0;
+                    }
+                }
+                NSTimeInterval dur = MAX(segEnd, [NSDate timeIntervalSinceReferenceDate] - self.sessionStartTime);
+                [self archiveCompletedRecordingWithAudioURL:nil
+                                                   duration:dur
+                                                   language:activeLang
+                                                   provider:@"Apple Speech"
+                                                      model:([MVIConfig shared].preferOnDevice ? @"on-device" : @"cloud")
+                                                    rawText:(result.bestTranscription.formattedString ?: @"")
+                                                  cleanText:formatted
+                                                   segments:segs];
                 dispatch_async(dispatch_get_main_queue(), ^{
                     [self cleanupAppleSpeechWithCancel:NO];
                     [self updateState:MVIStateIdle status:@"Bấm hoặc bấm giữ để ghi âm"];
@@ -493,9 +588,7 @@
         return;
     }
 
-    NSString *fileName = [NSString stringWithFormat:@"mvi_voice_%lld.m4a",
-                          (long long)([[NSDate date] timeIntervalSince1970] * 1000)];
-    NSURL *url = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:fileName]];
+    NSURL *url = [[MVIRecordingStore shared] allocateNewAudioFileURL];
 
     NSDictionary *settings = @{
         AVFormatIDKey: @(kAudioFormatMPEG4AAC),
@@ -568,6 +661,14 @@
             });
         } else {
             self.lastAudioFileURL = url;
+            [self archiveCompletedRecordingWithAudioURL:url
+                                               duration:self.lastAudioDuration
+                                               language:[MVIConfig shared].language
+                                               provider:@"Voice Note"
+                                                  model:@"m4a"
+                                                rawText:@""
+                                              cleanText:@""
+                                               segments:@[]];
             [self updateState:MVIStateIdle status:@"Đã lưu bản ghi âm"];
             dispatch_async(dispatch_get_main_queue(), ^{
                 [self.delegate speechEngine:self didFinishAudioRecording:url duration:self.lastAudioDuration];
@@ -636,6 +737,10 @@
 
 - (void)uploadAudioToWhisperEndpoint:(NSURL *)audioURL {
     MVIConfig *cfg = [MVIConfig shared];
+    if (!cfg.cloudConsentGranted) {
+        [self emitError:@"Đã tắt quyền gửi âm thanh lên Cloud AI. Bật lại trong Cài đặt nếu muốn dùng Online." needsPlistHelp:NO];
+        return;
+    }
     NSData *audioData = [NSData dataWithContentsOfURL:audioURL];
     if (!audioData || audioData.length < 256) {
         [self emitError:@"Bản ghi quá ngắn, hãy nói lại." needsPlistHelp:NO];
@@ -689,7 +794,8 @@ forHTTPHeaderField:@"Content-Type"];
                                                                  completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) return;
-        [[NSFileManager defaultManager] removeItemAtURL:audioURL error:nil];
+        // Preserve original archived audio file (never delete original audio)
+        self.lastAudioFileURL = audioURL;
 
         if (err) {
             [self emitError:[NSString stringWithFormat:@"Lỗi mạng STT: %@", err.localizedDescription] needsPlistHelp:NO];
@@ -709,6 +815,14 @@ forHTTPHeaderField:@"Content-Type"];
             return;
         }
         NSString *formatted = [MVIPunctuator formatText:text language:lang isFinal:YES];
+        [self archiveCompletedRecordingWithAudioURL:audioURL
+                                           duration:self.lastAudioDuration
+                                           language:lang
+                                           provider:@"Cloud Whisper"
+                                              model:cfg.sttModel
+                                            rawText:text
+                                          cleanText:formatted
+                                           segments:@[]];
         dispatch_async(dispatch_get_main_queue(), ^{
             [self.delegate speechEngine:self didUpdateTranscript:formatted isFinal:YES];
         });
@@ -821,6 +935,10 @@ forHTTPHeaderField:@"Content-Type"];
 
 - (void)uploadAudioToGeminiEndpoint:(NSURL *)audioURL {
     MVIConfig *cfg = [MVIConfig shared];
+    if (!cfg.cloudConsentGranted) {
+        [self emitError:@"Đã tắt quyền gửi âm thanh lên Cloud AI. Bật lại trong Cài đặt nếu muốn dùng Online." needsPlistHelp:NO];
+        return;
+    }
     NSData *audioData = [NSData dataWithContentsOfURL:audioURL];
     if (!audioData || audioData.length < 256) {
         [self emitError:@"Bản ghi quá ngắn, hãy nói lại." needsPlistHelp:NO];
@@ -901,7 +1019,8 @@ forHTTPHeaderField:@"Content-Type"];
                                                                  completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) return;
-        [[NSFileManager defaultManager] removeItemAtURL:audioURL error:nil];
+        // Preserve original archived audio file (never delete original audio)
+        self.lastAudioFileURL = audioURL;
 
         if (err) {
             [self emitError:[NSString stringWithFormat:@"Lỗi mạng Gemini: %@", err.localizedDescription] needsPlistHelp:NO];
@@ -928,6 +1047,16 @@ forHTTPHeaderField:@"Content-Type"];
             return;
         }
         NSString *formatted = isAIChat ? text : [MVIPunctuator formatText:text language:lang isFinal:YES];
+        if (!isAIChat) {
+            [self archiveCompletedRecordingWithAudioURL:audioURL
+                                               duration:self.lastAudioDuration
+                                               language:lang
+                                               provider:@"Google Gemini"
+                                                  model:model
+                                                rawText:text
+                                              cleanText:formatted
+                                               segments:@[]];
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             [self.delegate speechEngine:self didUpdateTranscript:formatted isFinal:YES];
         });

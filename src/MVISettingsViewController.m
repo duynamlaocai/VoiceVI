@@ -1,4 +1,5 @@
 #import "MVISettingsViewController.h"
+#import "MVILibraryViewController.h"
 #import "MVIConfig.h"
 #import "MVIComposerBridge.h"
 #import "MVIFloatingButton.h"
@@ -13,25 +14,27 @@ typedef NS_ENUM(NSInteger, MVISettingsSection) {
 };
 
 typedef NS_ENUM(NSInteger, MVIToggleRow) {
-    MVIToggleRowSmartPunct  = 0,
-    MVIToggleRowAutoHideKb  = 1,
-    MVIToggleRowAutoInsert  = 2,
-    MVIToggleRowHabitMem    = 3,
-    MVIToggleRowOnDevice    = 4,
-    MVIToggleRowDisableHere = 5,
-    MVIToggleRowCount       = 6,
+    MVIToggleRowSmartPunct   = 0,
+    MVIToggleRowAutoHideKb   = 1,
+    MVIToggleRowAutoInsert   = 2,
+    MVIToggleRowHabitMem     = 3,
+    MVIToggleRowOnDevice     = 4,
+    MVIToggleRowCloudConsent = 5,
+    MVIToggleRowDisableHere  = 6,
+    MVIToggleRowCount        = 7,
 };
 
 typedef NS_ENUM(NSInteger, MVIActionRow) {
-    MVIActionRowIgnoredApps   = 0,
-    MVIActionRowCustomRules   = 1,
-    MVIActionRowOfflinePack   = 2,
-    MVIActionRowDeleteOffline = 3,
-    MVIActionRowWhisperAPI    = 4,
-    MVIActionRowGuide         = 5,
-    MVIActionRowResetDefaults = 6,
-    MVIActionRowClearHabits   = 7,
-    MVIActionRowCount         = 8,
+    MVIActionRowLibrary       = 0,
+    MVIActionRowIgnoredApps   = 1,
+    MVIActionRowCustomRules   = 2,
+    MVIActionRowOfflinePack   = 3,
+    MVIActionRowDeleteOffline = 4,
+    MVIActionRowWhisperAPI    = 5,
+    MVIActionRowGuide         = 6,
+    MVIActionRowResetDefaults = 7,
+    MVIActionRowClearHabits   = 8,
+    MVIActionRowCount         = 9,
 };
 
 @interface MVIIgnoredAppsViewController : UITableViewController
@@ -435,6 +438,10 @@ typedef NS_ENUM(NSInteger, MVIActionRow) {
                 cell.textLabel.text = @"Ưu tiên Apple Offline 100%";
                 sw.on = cfg.preferOnDevice;
                 break;
+            case MVIToggleRowCloudConsent:
+                cell.textLabel.text = @"Cho phép gửi âm thanh lên Cloud AI";
+                sw.on = cfg.cloudConsentGranted;
+                break;
             case MVIToggleRowDisableHere: {
                 NSString *appName = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleDisplayName"]
                     ?: [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleName"]
@@ -461,6 +468,10 @@ typedef NS_ENUM(NSInteger, MVIActionRow) {
 
     MVIOfflinePackManager *pack = [MVIOfflinePackManager shared];
     switch ((MVIActionRow)indexPath.row) {
+        case MVIActionRowLibrary:
+            cell.textLabel.text = @"Thư viện bản ghi & Xuất file";
+            cell.detailTextLabel.text = @"RAW/CLEAN · PDF/SRT";
+            break;
         case MVIActionRowIgnoredApps:
             cell.textLabel.text = @"Bỏ qua ứng dụng (danh sách app)";
             cell.detailTextLabel.text = [NSString stringWithFormat:@"%lu app", (unsigned long)cfg.ignoredBundleIDs.count];
@@ -513,7 +524,8 @@ typedef NS_ENUM(NSInteger, MVIActionRow) {
         case MVIToggleRowAutoInsert: cfg.autoInsertOnStop = sender.on; break;
         case MVIToggleRowSmartPunct: cfg.smartPausePunctuation = sender.on; break;
         case MVIToggleRowHabitMem:   cfg.habitMemoryEnabled = sender.on; break;
-        case MVIToggleRowOnDevice:   cfg.preferOnDevice = sender.on; break;
+        case MVIToggleRowOnDevice:     cfg.preferOnDevice = sender.on; break;
+        case MVIToggleRowCloudConsent: cfg.cloudConsentGranted = sender.on; break;
         case MVIToggleRowDisableHere:
             cfg.disableInCurrentApp = sender.on;
             if (sender.on) {
@@ -535,6 +547,11 @@ typedef NS_ENUM(NSInteger, MVIActionRow) {
     if (indexPath.section != MVISettingsSectionActions) return;
 
     switch ((MVIActionRow)indexPath.row) {
+        case MVIActionRowLibrary: {
+            MVILibraryViewController *libVC = [[MVILibraryViewController alloc] init];
+            [self.navigationController pushViewController:libVC animated:YES];
+            break;
+        }
         case MVIActionRowIgnoredApps: {
             MVIIgnoredAppsViewController *ignoredVC = [[MVIIgnoredAppsViewController alloc] init];
             [self.navigationController pushViewController:ignoredVC animated:YES];

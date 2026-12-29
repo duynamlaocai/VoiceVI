@@ -1,4 +1,5 @@
 #import "MVIConfig.h"
+#import "MVIKeychainStore.h"
 
 static NSString *const kPrefPrefix = @"com.neon.messengervoicevi.";
 static NSString *const kSharedIgnoredAppsPlist = @"/var/mobile/Library/Preferences/com.neon.voicevi.ignored.plist";
@@ -38,6 +39,7 @@ static NSString *const kSharedIgnoredAppsPlist = @"/var/mobile/Library/Preferenc
             [kPrefPrefix stringByAppendingString:@"autoHideKb"]: @YES,
             [kPrefPrefix stringByAppendingString:@"aiChatMode"]: @NO,
             [kPrefPrefix stringByAppendingString:@"disableInCurrentApp"]: @NO,
+            [kPrefPrefix stringByAppendingString:@"cloudConsent"]: @YES,
             [kPrefPrefix stringByAppendingString:@"commaPause"]: @(0.55),
             [kPrefPrefix stringByAppendingString:@"periodPause"]: @(1.15),
             [kPrefPrefix stringByAppendingString:@"hasPos"]: @NO,
@@ -129,6 +131,14 @@ static NSString *const kSharedIgnoredAppsPlist = @"/var/mobile/Library/Preferenc
     [[self store] setBool:disableInCurrentApp forKey:[kPrefPrefix stringByAppendingString:@"disableInCurrentApp"]];
 }
 
+- (BOOL)cloudConsentGranted {
+    return [[self store] boolForKey:[kPrefPrefix stringByAppendingString:@"cloudConsent"]];
+}
+
+- (void)setCloudConsentGranted:(BOOL)cloudConsentGranted {
+    [[self store] setBool:cloudConsentGranted forKey:[kPrefPrefix stringByAppendingString:@"cloudConsent"]];
+}
+
 - (double)commaPauseThreshold {
     double v = [[self store] doubleForKey:[kPrefPrefix stringByAppendingString:@"commaPause"]];
     return (v >= 0.45 && v <= 1.20) ? v : 0.55;
@@ -181,12 +191,23 @@ static NSString *const kSharedIgnoredAppsPlist = @"/var/mobile/Library/Preferenc
 }
 
 - (NSString *)sttApiKey {
-    NSString *s = [[self store] stringForKey:[kPrefPrefix stringByAppendingString:@"sttApiKey"]];
-    return s ?: @"";
+    NSString *kc = [MVIKeychainStore stringForKey:@"sttApiKey"];
+    if (kc.length > 0) return kc;
+    // Seamless migration from legacy NSUserDefaults into iOS Keychain
+    NSString *legacyKey = [kPrefPrefix stringByAppendingString:@"sttApiKey"];
+    NSString *legacy = [[self store] stringForKey:legacyKey];
+    if (legacy.length > 0) {
+        [MVIKeychainStore setString:legacy forKey:@"sttApiKey"];
+        [[self store] removeObjectForKey:legacyKey];
+        return legacy;
+    }
+    return @"";
 }
 
 - (void)setSttApiKey:(NSString *)sttApiKey {
-    [[self store] setObject:(sttApiKey ?: @"") forKey:[kPrefPrefix stringByAppendingString:@"sttApiKey"]];
+    NSString *clean = sttApiKey ?: @"";
+    [MVIKeychainStore setString:clean forKey:@"sttApiKey"];
+    [[self store] removeObjectForKey:[kPrefPrefix stringByAppendingString:@"sttApiKey"]];
 }
 
 - (NSString *)sttModel {
@@ -294,6 +315,7 @@ static NSString *const kSharedIgnoredAppsPlist = @"/var/mobile/Library/Preferenc
     for (NSString *k in keys) {
         [d removeObjectForKey:[kPrefPrefix stringByAppendingString:k]];
     }
+    [MVIKeychainStore deleteKey:@"sttApiKey"];
     self.cachedCustomReplacements = @[];
     self.cachedIgnoredBundleIDs = @[];
     [@{ @"ignored": @[] } writeToFile:kSharedIgnoredAppsPlist atomically:YES];
