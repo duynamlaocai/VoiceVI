@@ -3,7 +3,6 @@
 #import "MVIOfflinePackManager.h"
 #import "MVIHabitMemory.h"
 #import "MVIRecordingStore.h"
-#import "MVITinyASREngine.h"
 #import <AVFoundation/AVFoundation.h>
 #import <Speech/Speech.h>
 
@@ -24,7 +23,6 @@
 @property (nonatomic, assign) NSTimeInterval sessionStartTime;
 @property (nonatomic, copy) NSString *latestFormattedText;
 @property (nonatomic, assign) BOOL usingWhisperFallback;
-@property (nonatomic, assign) BOOL usingTinyASR;
 @property (nonatomic, assign) BOOL finalizedOnce;
 @end
 
@@ -222,7 +220,6 @@
     self.finalizedOnce = NO;
     self.latestFormattedText = @"";
     self.usingWhisperFallback = NO;
-    self.usingTinyASR = NO;
 
     MVIConfig *cfg = [MVIConfig shared];
     __weak typeof(self) weakSelf = self;
@@ -243,12 +240,6 @@
         // In Hỏi AI mode without a key, prompt immediately.
         if (cfg.aiChatMode && cfg.sttApiKey.length == 0) {
             [self emitError:@"Chế độ Hỏi AI cần Gemini API Key. Bấm nút Hỏi AI hoặc vào Cài đặt để dán Key." needsPlistHelp:YES];
-            return;
-        }
-
-        // Telegram TinyASR on-device engine: works in ANY app with microphone permission (no Apple Speech plist required).
-        if (!cfg.aiChatMode && cfg.useTinyASR) {
-            [self beginTinyASRDictation];
             return;
         }
 
@@ -283,84 +274,6 @@
              needsPlistHelp:NO];
         }
     }];
-}
-
-- (void)beginTinyASRDictation {
-    MVIConfig *cfg = [MVIConfig shared];
-    MVILanguage activeLang = cfg.language;
-    MVITinyASREngine *tiny = [MVITinyASREngine shared];
-    if (![tiny isModelInstalledForLanguage:activeLang]) {
-        NSString *langLabel = (activeLang == MVILanguageEN) ? @"EN" : @"VI";
-        [self emitError:[NSString stringWithFormat:@"Chưa tải model Telegram TinyASR (%@). Vào Cài đặt (nút bánh răng) → Tải model Telegram TinyASR (~38MB).", langLabel]
-         needsPlistHelp:NO];
-        return;
-    }
-
-    NSError *sessionErr = nil;
-    @try {
-        [self configureAudioSessionForRecord:&sessionErr];
-    } @catch (NSException *ex) {
-        [self emitError:[NSString stringWithFormat:@"Không mở được AudioSession: %@", ex.reason ?: @"Extension bị giới hạn"]
-         needsPlistHelp:NO];
-        return;
-    }
-    if (sessionErr) {
-        [self emitError:[NSString stringWithFormat:@"Lỗi AudioSession: %@", sessionErr.localizedDescription]
-         needsPlistHelp:NO];
-        return;
-    }
-
-    self.usingTinyASR = YES;
-    self.sessionStartTime = [NSDate timeIntervalSinceReferenceDate];
-
-    __weak typeof(self) weakSelf = self;
-    NSError *asrErr = nil;
-    BOOL ok = [tiny startLiveSessionForLanguage:activeLang
-                                   contextTitle:nil
-                                       onUpdate:^(NSString *rawText, NSString *cleanText, NSArray<MVITranscriptSegment *> *segments, BOOL isFinal) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self) return;
-        self.latestFormattedText = cleanText;
-        if (isFinal) {
-            self.finalizedOnce = YES;
-            self.usingTinyASR = NO;
-            [self deactivateAudioSession];
-            if (cleanText.length > 0) {
-                [[MVIHabitMemory shared] learnFromText:cleanText];
-            }
-            NSTimeInterval dur = MAX(0.0, [NSDate timeIntervalSinceReferenceDate] - self.sessionStartTime);
-            NSString *modelName = (activeLang == MVILanguageEN) ? @"en-ru-uk.tzf" : @"vi.tzf";
-            [self archiveCompletedRecordingWithAudioURL:nil
-                                               duration:dur
-                                               language:activeLang
-                                               provider:@"Telegram TinyASR"
-                                                  model:modelName
-                                                rawText:rawText
-                                              cleanText:cleanText
-                                               segments:segments];
-            [self updateState:MVIStateIdle status:@"Bấm hoặc bấm giữ để ghi âm"];
-            [self.delegate speechEngine:self didUpdateTranscript:cleanText isFinal:YES];
-        } else {
-            [self.delegate speechEngine:self didUpdateTranscript:cleanText isFinal:NO];
-        }
-    }
-                                        onLevel:^(float level, NSTimeInterval duration) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self || self.state != MVIStateListening) return;
-        [self.delegate speechEngine:self didUpdateAudioLevel:level duration:duration];
-    }
-                                          error:&asrErr];
-
-    if (!ok) {
-        self.usingTinyASR = NO;
-        [self deactivateAudioSession];
-        [self emitError:[NSString stringWithFormat:@"Lỗi Telegram TinyASR: %@", asrErr.localizedDescription ?: @"không khởi chạy được"]
-         needsPlistHelp:NO];
-        return;
-    }
-
-    NSString *status = (activeLang == MVILanguageVI) ? @"Đang nghe... (VI · TinyASR)" : @"Listening... (EN · TinyASR)";
-    [self updateState:MVIStateListening status:status];
 }
 
 - (void)beginAppleSpeechDictation {
@@ -717,12 +630,6 @@
 - (void)stop {
     if (self.state == MVIStateIdle) return;
 
-    if (self.usingTinyASR) {
-        [self updateState:MVIStateTranscribing status:@"Đang hoàn thiện văn bản..."];
-        [[MVITinyASREngine shared] stopLiveSession];
-        return;
-    }
-
     if (self.audioRecorder) {
         NSTimeInterval dur = [NSDate timeIntervalSinceReferenceDate] - self.sessionStartTime;
         self.lastAudioDuration = MAX(dur, 0.0);
@@ -812,12 +719,6 @@
     [self stopPlaybackIfNeeded];
     self.finalizedOnce = YES;
     self.usingWhisperFallback = NO;
-
-    if (self.usingTinyASR) {
-        self.usingTinyASR = NO;
-        [[MVITinyASREngine shared] cancelLiveSession];
-        [self deactivateAudioSession];
-    }
 
     if (self.audioRecorder) {
         NSURL *url = self.audioRecorder.url;

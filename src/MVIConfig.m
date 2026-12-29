@@ -35,7 +35,6 @@ static NSString *const kSharedIgnoredAppsPlist = @"/var/mobile/Library/Preferenc
             [kPrefPrefix stringByAppendingString:@"autoInsert"]: @YES,
             [kPrefPrefix stringByAppendingString:@"autoCopy"]: @YES,
             [kPrefPrefix stringByAppendingString:@"onDevice"]: @NO,
-            [kPrefPrefix stringByAppendingString:@"useTinyASR"]: @NO,
             [kPrefPrefix stringByAppendingString:@"habitMemory"]: @YES,
             [kPrefPrefix stringByAppendingString:@"autoHideKb"]: @YES,
             [kPrefPrefix stringByAppendingString:@"aiChatMode"]: @NO,
@@ -98,14 +97,6 @@ static NSString *const kSharedIgnoredAppsPlist = @"/var/mobile/Library/Preferenc
 
 - (void)setPreferOnDevice:(BOOL)preferOnDevice {
     [[self store] setBool:preferOnDevice forKey:[kPrefPrefix stringByAppendingString:@"onDevice"]];
-}
-
-- (BOOL)useTinyASR {
-    return [[self store] boolForKey:[kPrefPrefix stringByAppendingString:@"useTinyASR"]];
-}
-
-- (void)setUseTinyASR:(BOOL)useTinyASR {
-    [[self store] setBool:useTinyASR forKey:[kPrefPrefix stringByAppendingString:@"useTinyASR"]];
 }
 
 - (BOOL)habitMemoryEnabled {
@@ -318,7 +309,7 @@ static NSString *const kSharedIgnoredAppsPlist = @"/var/mobile/Library/Preferenc
     NSUserDefaults *d = [self store];
     NSArray<NSString *> *keys = @[
         @"language", @"mode", @"smartPause", @"autoInsert", @"autoCopy",
-        @"onDevice", @"useTinyASR", @"habitMemory", @"autoHideKb", @"aiChatMode", @"disableInCurrentApp", @"cloudConsent", @"commaPause", @"periodPause", @"hasPos", @"floatX", @"floatY",
+        @"onDevice", @"habitMemory", @"autoHideKb", @"aiChatMode", @"disableInCurrentApp", @"commaPause", @"periodPause", @"hasPos", @"floatX", @"floatY",
         @"sttEndpoint", @"sttModel", @"sttApiKey", @"customReplacements", @"ignoredBundleIDs"
     ];
     for (NSString *k in keys) {

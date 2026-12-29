@@ -5,7 +5,6 @@
 #import "MVIFloatingButton.h"
 #import "MVISpeechEngine.h"
 #import "MVIOfflinePackManager.h"
-#import "MVITinyASREngine.h"
 #import "MVIHabitMemory.h"
 
 typedef NS_ENUM(NSInteger, MVISettingsSection) {
@@ -15,30 +14,27 @@ typedef NS_ENUM(NSInteger, MVISettingsSection) {
 };
 
 typedef NS_ENUM(NSInteger, MVIToggleRow) {
-    MVIToggleRowTinyASR      = 0,
-    MVIToggleRowSmartPunct   = 1,
-    MVIToggleRowAutoHideKb   = 2,
-    MVIToggleRowAutoInsert   = 3,
-    MVIToggleRowHabitMem     = 4,
-    MVIToggleRowOnDevice     = 5,
-    MVIToggleRowCloudConsent = 6,
-    MVIToggleRowDisableHere  = 7,
-    MVIToggleRowCount        = 8,
+    MVIToggleRowSmartPunct   = 0,
+    MVIToggleRowAutoHideKb   = 1,
+    MVIToggleRowAutoInsert   = 2,
+    MVIToggleRowHabitMem     = 3,
+    MVIToggleRowOnDevice     = 4,
+    MVIToggleRowCloudConsent = 5,
+    MVIToggleRowDisableHere  = 6,
+    MVIToggleRowCount        = 7,
 };
 
 typedef NS_ENUM(NSInteger, MVIActionRow) {
-    MVIActionRowTinyASRDownload = 0,
-    MVIActionRowTinyASRDelete   = 1,
-    MVIActionRowLibrary         = 2,
-    MVIActionRowIgnoredApps     = 3,
-    MVIActionRowCustomRules     = 4,
-    MVIActionRowOfflinePack     = 5,
-    MVIActionRowDeleteOffline   = 6,
-    MVIActionRowWhisperAPI      = 7,
-    MVIActionRowGuide           = 8,
-    MVIActionRowResetDefaults   = 9,
-    MVIActionRowClearHabits     = 10,
-    MVIActionRowCount           = 11,
+    MVIActionRowLibrary       = 0,
+    MVIActionRowIgnoredApps   = 1,
+    MVIActionRowCustomRules   = 2,
+    MVIActionRowOfflinePack   = 3,
+    MVIActionRowDeleteOffline = 4,
+    MVIActionRowWhisperAPI    = 5,
+    MVIActionRowGuide         = 6,
+    MVIActionRowResetDefaults = 7,
+    MVIActionRowClearHabits   = 8,
+    MVIActionRowCount         = 9,
 };
 
 @interface MVIIgnoredAppsViewController : UITableViewController
@@ -398,17 +394,11 @@ typedef NS_ENUM(NSInteger, MVIActionRow) {
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if (section != MVISettingsSectionActions) return nil;
     MVIOfflinePackManager *pack = [MVIOfflinePackManager shared];
-    MVITinyASREngine *tiny = [MVITinyASREngine shared];
     BOOL appleOffVI = [pack isAppleOnDeviceSupportedForLanguage:MVILanguageVI];
-    int64_t tinyBytes = [tiny installedModelsSizeBytes];
-    NSString *tinyStatus = tinyBytes > 0
-        ? [NSString stringWithFormat:@"Đã cài (%.1f MB)", (double)tinyBytes / (1024.0 * 1024.0)]
-        : @"Chưa tải";
     NSString *packStatus = pack.isPackInstalled
         ? [NSString stringWithFormat:@"Đã tải (%lu mục)", (unsigned long)pack.entryCount]
         : @"Chưa tải";
-    return [NSString stringWithFormat:@"Telegram TinyASR: %@ · Từ điển Offline: %@ · Apple On-Device (VI): %@ · Thói quen: %lu câu",
-            tinyStatus,
+    return [NSString stringWithFormat:@"Gói từ điển Offline: %@ · Apple On-Device (VI): %@ · Thói quen: %lu câu",
             packStatus,
             appleOffVI ? @"Sẵn sàng" : @"Chưa có",
             (unsigned long)[[MVIHabitMemory shared] learnedPhraseCount]];
@@ -428,10 +418,6 @@ typedef NS_ENUM(NSInteger, MVIActionRow) {
         [sw addTarget:self action:@selector(didToggleSwitch:) forControlEvents:UIControlEventValueChanged];
 
         switch ((MVIToggleRow)indexPath.row) {
-            case MVIToggleRowTinyASR:
-                cell.textLabel.text = @"Telegram TinyASR (Offline miễn phí)";
-                sw.on = cfg.useTinyASR;
-                break;
             case MVIToggleRowAutoHideKb:
                 cell.textLabel.text = @"Tự ẩn bàn phím khi ghi âm";
                 sw.on = cfg.autoHideKeyboard;
@@ -481,28 +467,7 @@ typedef NS_ENUM(NSInteger, MVIActionRow) {
     cell.detailTextLabel.text = nil;
 
     MVIOfflinePackManager *pack = [MVIOfflinePackManager shared];
-    MVITinyASREngine *tiny = [MVITinyASREngine shared];
-    BOOL tinyInstalled = [tiny isModelInstalledForLanguage:cfg.language];
-    int64_t tinyBytes = [tiny installedModelsSizeBytes];
     switch ((MVIActionRow)indexPath.row) {
-        case MVIActionRowTinyASRDownload: {
-            NSString *langTag = (cfg.language == MVILanguageEN) ? @"EN ~35MB" : @"VI ~38MB";
-            cell.textLabel.text = [NSString stringWithFormat:@"Tải model Telegram TinyASR (%@)", langTag];
-            if (tiny.isDownloading) {
-                cell.detailTextLabel.text = @"Đang tải...";
-            } else {
-                cell.detailTextLabel.text = tinyInstalled ? @"Đã cài ✓" : @"Chưa tải";
-            }
-            break;
-        }
-        case MVIActionRowTinyASRDelete:
-            cell.textLabel.text = @"Xóa model Telegram TinyASR";
-            cell.detailTextLabel.text = tinyBytes > 0
-                ? [NSString stringWithFormat:@"%.1f MB", (double)tinyBytes / (1024.0 * 1024.0)]
-                : @"Trống";
-            cell.textLabel.textColor = tinyBytes > 0 ? UIColor.systemOrangeColor : [UIColor colorWithWhite:0.45 alpha:1.0];
-            cell.accessoryType = UITableViewCellAccessoryNone;
-            break;
         case MVIActionRowLibrary:
             cell.textLabel.text = @"Thư viện bản ghi & Xuất file";
             cell.detailTextLabel.text = @"RAW/CLEAN · PDF/SRT";
@@ -555,12 +520,6 @@ typedef NS_ENUM(NSInteger, MVIActionRow) {
 - (void)didToggleSwitch:(UISwitch *)sender {
     MVIConfig *cfg = [MVIConfig shared];
     switch ((MVIToggleRow)sender.tag) {
-        case MVIToggleRowTinyASR:
-            cfg.useTinyASR = sender.on;
-            if (sender.on && ![[MVITinyASREngine shared] isModelInstalledForLanguage:cfg.language]) {
-                [MVIComposerBridge showToast:@"Chưa có model TinyASR — bấm 'Tải model Telegram TinyASR' bên dưới"];
-            }
-            break;
         case MVIToggleRowAutoHideKb: cfg.autoHideKeyboard = sender.on; break;
         case MVIToggleRowAutoInsert: cfg.autoInsertOnStop = sender.on; break;
         case MVIToggleRowSmartPunct: cfg.smartPausePunctuation = sender.on; break;
@@ -588,51 +547,6 @@ typedef NS_ENUM(NSInteger, MVIActionRow) {
     if (indexPath.section != MVISettingsSectionActions) return;
 
     switch ((MVIActionRow)indexPath.row) {
-        case MVIActionRowTinyASRDownload: {
-            MVITinyASREngine *tiny = [MVITinyASREngine shared];
-            if (tiny.isDownloading) {
-                [MVIComposerBridge showToast:@"Đang tải model TinyASR, vui lòng chờ..."];
-                break;
-            }
-            MVILanguage lang = [MVIConfig shared].language;
-            [MVIComposerBridge showToast:@"Bắt đầu tải Telegram TinyASR (~38MB)..."];
-            __weak typeof(self) weakSelf = self;
-            [tiny downloadModelForLanguage:lang progress:^(float progress, NSString *status) {
-                if ((int)(progress * 100) % 25 == 0 || progress >= 0.99f) {
-                    [MVIComposerBridge showToast:status];
-                }
-            } completion:^(BOOL success, NSString *message) {
-                if (success) {
-                    [MVIConfig shared].useTinyASR = YES;
-                    if (weakSelf.onConfigChanged) weakSelf.onConfigChanged();
-                }
-                [MVIComposerBridge showToast:message];
-                [weakSelf.tableView reloadData];
-            }];
-            [self.tableView reloadData];
-            break;
-        }
-        case MVIActionRowTinyASRDelete: {
-            MVITinyASREngine *tiny = [MVITinyASREngine shared];
-            if ([tiny installedModelsSizeBytes] == 0) {
-                [MVIComposerBridge showToast:@"Chưa có model TinyASR nào để xóa"];
-                break;
-            }
-            UIAlertController *confirm = [UIAlertController alertControllerWithTitle:@"Xóa model TinyASR"
-                                                                             message:@"Xóa toàn bộ file model Telegram TinyASR khỏi máy?"
-                                                                      preferredStyle:UIAlertControllerStyleAlert];
-            [confirm addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
-            __weak typeof(self) weakSelf = self;
-            [confirm addAction:[UIAlertAction actionWithTitle:@"Xóa" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
-                [tiny removeAllModels];
-                [MVIConfig shared].useTinyASR = NO;
-                if (weakSelf.onConfigChanged) weakSelf.onConfigChanged();
-                [weakSelf.tableView reloadData];
-                [MVIComposerBridge showToast:@"Đã xóa model Telegram TinyASR"];
-            }]];
-            [self presentViewController:confirm animated:YES completion:nil];
-            break;
-        }
         case MVIActionRowLibrary: {
             MVILibraryViewController *libVC = [[MVILibraryViewController alloc] init];
             [self.navigationController pushViewController:libVC animated:YES];

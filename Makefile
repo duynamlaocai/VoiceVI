@@ -8,8 +8,8 @@ TWEAK_NAME = VoiceVI
 
 VoiceVI_FILES = $(wildcard src/*.m)
 VoiceVI_FRAMEWORKS = UIKit Foundation AVFoundation Speech AudioToolbox QuartzCore Security
-VoiceVI_LIBRARIES = sqlite3 z
-VoiceVI_CFLAGS = -fobjc-arc -Wall -Wno-deprecated-declarations -Ivendor
-VoiceVI_LDFLAGS = vendor/libtinyasr.a -Wl,-dead_strip
+VoiceVI_LIBRARIES = sqlite3
+VoiceVI_CFLAGS = -fobjc-arc -Wall -Wno-deprecated-declarations
+VoiceVI_LDFLAGS = -Wl,-dead_strip
 
 include $(THEOS_MAKE_PATH)/tweak.mk

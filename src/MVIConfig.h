@@ -20,7 +20,6 @@ typedef NS_ENUM(NSInteger, MVIMode) {
 @property (nonatomic, assign) BOOL autoInsertOnStop;
 @property (nonatomic, assign) BOOL autoCopyFallback;
 @property (nonatomic, assign) BOOL preferOnDevice;
-@property (nonatomic, assign) BOOL useTinyASR;
 @property (nonatomic, assign) BOOL habitMemoryEnabled;
 @property (nonatomic, assign) BOOL autoHideKeyboard;
 @property (nonatomic, assign) BOOL aiChatMode;
