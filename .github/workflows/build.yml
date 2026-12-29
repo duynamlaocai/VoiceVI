@@ -24,6 +24,32 @@ jobs:
           curl -sL https://github.com/theos/sdks/archive/master.tar.gz | tar -xz -C /tmp
           cp -R /tmp/sdks-master/iPhoneOS*.sdk "$HOME/theos/sdks/"
 
+      - name: Build Telegram TinyASR (arm64 + arm64e)
+        run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain nightly
+            export PATH="$HOME/.cargo/bin:$PATH"
+          else
+            export PATH="$HOME/.cargo/bin:$PATH"
+            rustup toolchain install nightly --profile minimal
+          fi
+          rustup component add rust-src --toolchain nightly
+          rustup target add aarch64-apple-ios --toolchain nightly
+          git clone --depth 1 https://github.com/dkaraush/tinyasr.git /tmp/tinyasr
+          export SDKROOT="$(xcrun --sdk iphoneos --show-sdk-path)"
+          export IPHONEOS_DEPLOYMENT_TARGET=15.0
+          cd /tmp/tinyasr
+          cargo +nightly build --release --target aarch64-apple-ios --features c-api
+          cargo +nightly build --release -Z build-std=std,panic_abort --target arm64e-apple-ios --features c-api
+          cd "$GITHUB_WORKSPACE"
+          mkdir -p vendor
+          lipo -create \
+            /tmp/tinyasr/target/aarch64-apple-ios/release/libtinyasr.a \
+            /tmp/tinyasr/target/arm64e-apple-ios/release/libtinyasr.a \
+            -output vendor/libtinyasr.a
+          cp /tmp/tinyasr/include/tinyasr.h vendor/tinyasr.h
+          lipo -info vendor/libtinyasr.a
+
       - name: Build RootHide DEB
         run: |
           export THEOS="$HOME/theos"
